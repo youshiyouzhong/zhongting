@@ -4,19 +4,41 @@
 
 ### Improvements
 
+- **Playback & Playlists**
+  - Add options to remember playback progress for each playlist ([#1951](https://github.com/fooyin/fooyin/issues/1951))
+  - Add configurable destinations and actions for opening files, including CLI enqueue ([#1932](https://github.com/fooyin/fooyin/issues/1932))
+  - Add an optional Replace Queue action to track context menus ([#1983](https://github.com/fooyin/fooyin/issues/1983))
+- **Scripting:** Support palette roles in colour formatting ([#1973](https://github.com/fooyin/fooyin/issues/1973))
+
+### Fixes
+
+- **Playlists**
+  - Fix a crash when toggling Playlist Tabs corner buttons
+
+
+## [0.16.1](https://github.com/fooyin/fooyin/releases/tag/v0.16.1) (2026-12-12)
+
+### Improvements
+
+- **Audio**
+  - Add configurable WASAPI buffer length and Push mode ([#1970](https://github.com/fooyin/fooyin/issues/1970))
 - **Performance**
   - Reduce string pool allocation overhead
   - Avoid compressing small extra tags by default
+- **Interface** 
+  - Add a configurable Directory Browser startup directory ([#1933](https://github.com/fooyin/fooyin/issues/1933))
 
 ### Fixes
 
 - **Interface**
   - Preserve appearance when changing palettes in Quick Setup
   - Preserve custom theme values while browsing presets ([#1978](https://github.com/fooyin/fooyin/issues/1978))
+  - Fix selection and hover colours in light Windows styles
   - Fix Tool Button sizing after Raise changes
   - Fix Playlist Tabs button sizing ([#1975](https://github.com/fooyin/fooyin/issues/1975))
   - Fix timestamp insertion on untimed lyric lines ([#1977](https://github.com/fooyin/fooyin/issues/1977))
   - Remember Artwork Finder window geometry ([#1976](https://github.com/fooyin/fooyin/issues/1976))
+  - Fix listening history status count wording ([#1980](https://github.com/fooyin/fooyin/issues/1980))
 - **Plugins & Input**
   - Log plugin loading failures
   - Fill requested archive reads before returning data ([#1971](https://github.com/fooyin/fooyin/issues/1971))

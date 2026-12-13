@@ -238,30 +238,37 @@ GuiSettings::GuiSettings(SettingsManager* settingsManager)
     m_settings->createSetting<Internal::ImageAllocationLimit>(QImageReader::allocationLimit(),
                                                               u"Interface/ImageAllocationLimit"_s);
     m_settings->createSetting<DragOnlyAfterSelect>(true, u"Interface/DragOnlyAfterSelect"_s);
+    m_settings->createSetting<Internal::OpenFilesDestination>(static_cast<int>(FileOpenDestination::Named),
+                                                              u"Playlist/OpenFilesDestination"_s);
+    m_settings->createSetting<Internal::OpenFilesReplaceQueue>(false, u"Playlist/OpenFilesReplaceQueue"_s);
+    m_settings->createSetting<Internal::OpenFilesPlayQueue>(false, u"Playlist/OpenFilesPlayQueue"_s);
     m_settings->createSetting<Internal::PlaylistTrackPreloadCount>(2000, u"Playlist/TrackPreloadCount"_s);
     m_settings->createSetting<Internal::PlaylistInlineTagEditing>(false, u"PlaylistWidget/InlineTagEditing"_s);
     m_settings->createSetting<Internal::PlaylistInlineEditDelayMs>(600, u"PlaylistWidget/InlineEditDelayMs"_s);
     m_settings->createSetting<Internal::ContextMenuTrackDisabledSections>(
-        QStringList{QString::fromLatin1(Constants::Actions::CopyLocation),
-                    QString::fromLatin1(Constants::Actions::CopyDirectoryPath),
-                    QString::fromLatin1(Constants::Actions::ToggleLove),
-                    QString::fromLatin1(Constants::Actions::LoveTracks),
-                    QString::fromLatin1(Constants::Actions::UnloveTracks),
-                    QString::fromLatin1(ContextMenuIds::TrackSelection::Library)},
+        QStringList{
+            QString::fromLatin1(Constants::Actions::SendToQueue), QString::fromLatin1(Constants::Actions::CopyLocation),
+            QString::fromLatin1(Constants::Actions::CopyDirectoryPath),
+            QString::fromLatin1(Constants::Actions::ToggleLove), QString::fromLatin1(Constants::Actions::LoveTracks),
+            QString::fromLatin1(Constants::Actions::UnloveTracks),
+            QString::fromLatin1(ContextMenuIds::TrackSelection::Library)},
         u"Interface/ContextMenuTrackDisabledSections"_s);
     m_settings->createSetting<Internal::ContextMenuPlaylistDisabledSections>(
-        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist)},
+        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist),
+                    QString::fromLatin1(Constants::Actions::SendToQueue)},
         u"Interface/ContextMenuPlaylistDisabledSections"_s);
     m_settings->createSetting<Internal::ContextMenuTrackLayout>(QStringList{}, u"Interface/ContextMenuTrackLayout"_s);
     m_settings->createSetting<Internal::ContextMenuPlaylistLayout>(QStringList{},
                                                                    u"Interface/ContextMenuPlaylistLayout"_s);
     m_settings->createSetting<Internal::ContextMenuLibraryTreeDisabledSections>(
-        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist)},
+        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist),
+                    QString::fromLatin1(Constants::Actions::SendToQueue)},
         u"Interface/ContextMenuLibraryTreeDisabledSections"_s);
     m_settings->createSetting<Internal::ContextMenuLibraryTreeLayout>(QStringList{},
                                                                       u"Interface/ContextMenuLibraryTreeLayout"_s);
     m_settings->createSetting<Internal::ContextMenuDirBrowserDisabledSections>(
-        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist)},
+        QStringList{QString::fromLatin1(Constants::Actions::AddToPlaylist),
+                    QString::fromLatin1(ContextMenuIds::DirBrowser::SendQueue)},
         u"Interface/ContextMenuDirBrowserDisabledSections"_s);
     m_settings->createSetting<Internal::ContextMenuDirBrowserLayout>(QStringList{},
                                                                      u"Interface/ContextMenuDirBrowserLayout"_s);

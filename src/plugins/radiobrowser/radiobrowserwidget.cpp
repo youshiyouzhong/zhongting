@@ -243,6 +243,7 @@ RadioBrowserWidget::RadioBrowserWidget(RadioBrowserController* controller, Actio
     mainLayout->setContentsMargins({});
     mainLayout->setSpacing(6);
 
+    m_resultsView->setProperty("accent_item_selection", true);
     m_resultsView->setModel(m_model);
     m_resultsView->setItemDelegate(m_delegate);
     m_model->setIconProvider(m_controller->iconProvider());
@@ -1410,15 +1411,15 @@ void RadioBrowserWidget::updateSelectedTracks()
 
 void RadioBrowserWidget::addSelectedStations(bool play)
 {
-    executeResolvedAction(play ? TrackAction::Play : TrackAction::AddActivePlaylist);
+    executeResolvedAction(play ? TrackAction::Play : TrackAction::AddActivePlaylist, m_playbackOnSend);
 }
 
 void RadioBrowserWidget::queueSelectedStations()
 {
-    executeResolvedAction(TrackAction::AddToQueue);
+    executeResolvedAction(TrackAction::AddToQueue, m_playbackOnSend);
 }
 
-void RadioBrowserWidget::executeResolvedAction(TrackAction action)
+void RadioBrowserWidget::executeResolvedAction(TrackAction action, bool playbackOnSend)
 {
     if(!m_trackSelection || action == TrackAction::None) {
         return;
@@ -1433,7 +1434,7 @@ void RadioBrowserWidget::executeResolvedAction(TrackAction action)
     if(action == TrackAction::Play) {
         options |= PlaylistAction::TempPlaylist;
     }
-    if(m_playbackOnSend) {
+    if(playbackOnSend) {
         options |= PlaylistAction::StartPlayback;
     }
 
@@ -1560,7 +1561,7 @@ void RadioBrowserWidget::executeClickAction(const QModelIndex& index, const int 
         return;
     }
 
-    executeResolvedAction(action);
+    executeResolvedAction(action, m_playbackOnSend);
 }
 
 void RadioBrowserWidget::addTrackAction(QMenu* menu, const char* actionId)
@@ -1590,17 +1591,22 @@ void RadioBrowserWidget::addTrackAction(QMenu* menu, const char* actionId)
         else if(id == QLatin1StringView{Constants::Actions::QueueNext}) {
             action = TrackAction::QueueNext;
         }
+        else if(id == QLatin1StringView{Constants::Actions::SendToQueue}) {
+            action = TrackAction::SendToQueue;
+        }
 
         if(!action) {
             menu->addAction(command->action());
             return;
         }
 
-        QAction* sourceAction = command->action();
-        auto* menuAction      = menu->addAction(sourceAction->icon(), sourceAction->text());
+        const QAction* sourceAction = command->action();
+        auto* menuAction            = menu->addAction(sourceAction->icon(), sourceAction->text());
         menuAction->setEnabled(sourceAction->isEnabled());
         menuAction->setStatusTip(sourceAction->statusTip());
-        QObject::connect(menuAction, &QAction::triggered, this, [this, action]() { executeResolvedAction(*action); });
+        QObject::connect(menuAction, &QAction::triggered, this, [this, action]() {
+            executeResolvedAction(*action, *action != TrackAction::SendToQueue && m_playbackOnSend);
+        });
     }
 }
 
@@ -1679,6 +1685,12 @@ void RadioBrowserWidget::showContextMenu(const QPoint& pos)
             if(id == QLatin1StringView{Constants::Actions::QueueNext}) {
                 if(hasSelection && sectionEnabled(Constants::Actions::QueueNext)) {
                     addTrackAction(targetMenu, Constants::Actions::QueueNext);
+                }
+                return;
+            }
+            if(id == QLatin1StringView{Constants::Actions::SendToQueue}) {
+                if(hasSelection && sectionEnabled(Constants::Actions::SendToQueue)) {
+                    addTrackAction(targetMenu, Constants::Actions::SendToQueue);
                 }
                 return;
             }

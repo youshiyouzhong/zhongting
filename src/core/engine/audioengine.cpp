@@ -372,7 +372,20 @@ AudioEngine::AudioEngine(std::shared_ptr<AudioLoader> audioLoader, SettingsManag
     setupSettings();
 
     m_outputController.setOutputStateHandler([this](AudioOutput::State state) {
-        if(state != AudioOutput::State::Disconnected || m_engineTaskQueue.isShuttingDown()) {
+        if(m_engineTaskQueue.isShuttingDown()) {
+            return;
+        }
+
+        if(state == AudioOutput::State::FatalError) {
+            if(m_pipeline.hasOutput()) {
+                const auto error = m_pipeline.outputError();
+                stopImmediate();
+                Q_EMIT deviceError(error.isEmpty() ? tr("Audio output failed.") : error);
+            }
+            return;
+        }
+
+        if(state != AudioOutput::State::Disconnected) {
             return;
         }
 
@@ -582,6 +595,14 @@ void AudioEngine::setDspChain(const Engine::DspChains& chain, const QString& pre
     }
 }
 
+void AudioEngine::resumeTrack(const Engine::PlaybackItem& item, uint64_t positionMs)
+{
+    m_transitions.queueInitialSeek(positionMs, item.track.id(), 0);
+    loadTrack(item, true);
+    // A failed load may leave the initial seek unconsumed
+    m_transitions.takePendingInitialSeekForTrack(item.track.id());
+}
+
 void AudioEngine::loadTrack(const Engine::PlaybackItem& item, bool manualChange)
 {
     clearPendingAudiblePause();
@@ -608,7 +629,12 @@ void AudioEngine::loadTrack(const Engine::PlaybackItem& item, bool manualChange)
     }
 
     const TrackLoadContext loadContext = buildLoadContext(track, manualChange);
-    const LoadPlan loadPlan            = planTrackLoad(loadContext);
+    // A resume seek must be applied before the new stream starts rendering
+    if(manualChange && m_transitions.hasPendingInitialSeekForTrack(track.id())) {
+        executeFullReinitLoad(item, true, loadContext.hasPendingTransportFade);
+        return;
+    }
+    const LoadPlan loadPlan = planTrackLoad(loadContext);
     executeLoadPlan(item, manualChange, loadContext, loadPlan);
 }
 

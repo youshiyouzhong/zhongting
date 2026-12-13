@@ -141,7 +141,7 @@ PreparedTextLine prepareTextBlocks(const QStyleOptionViewItem& option, int maxWi
         }
 
         const QFont font = resolvedRichTextFont(block.format, option.font);
-        QColor colour    = resolvedRichTextColour(block.format, defaultColour, linkColour);
+        QColor colour    = resolvedRichTextColour(block.format, defaultColour, linkColour, option.palette);
         if(highlighted) {
             colour = selectedColour;
         }
@@ -348,7 +348,7 @@ void FilterDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option
         drawArtwork();
 
         const QRect textRect = Gui::itemViewTextRect(opt);
-        drawTextBlocks(painter, opt, textRect, richText.blocks);
+        drawTextBlocks(painter, Gui::itemViewPanelTextOption(opt), textRect, richText.blocks);
 
         painter->restore();
         return;

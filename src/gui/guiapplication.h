@@ -21,6 +21,7 @@
 
 #include "fygui_export.h"
 
+#include "fileopenaction.h"
 #include "internalguisettings.h"
 #include "widgets.h"
 
@@ -106,7 +107,7 @@ public:
     void shutdown();
 
     void raise();
-    void openFiles(const QList<QUrl>& files);
+    void openFiles(const QList<QUrl>& files, FileOpenAction action);
     void executeCommand(const QString& commandId) const;
     void savePlaylist(const UId& playlistId) const;
     void setVolume(double volume) const;
@@ -223,7 +224,7 @@ private:
     void addFiles();
     void addFolders();
     void addStreamUrl();
-    void openFilesNow(const QList<QUrl>& urls);
+    void openFilesNow(const QList<QUrl>& urls, FileOpenAction action);
 
     void loadPlaylist();
     void saveCurrentPlaylist() const;
