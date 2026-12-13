@@ -72,3 +72,6 @@ tmp/
 /vcpkg_installed
 /out/
 .qtcreator/
+
+# local capture output
+/screenshots/

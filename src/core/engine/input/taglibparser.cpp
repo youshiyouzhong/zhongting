@@ -78,6 +78,8 @@
 #include <QPixmap>
 #include <QtEndian>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -515,9 +517,74 @@ TagLib::String findMp4Tag(const QString& tag)
     return {};
 }
 
+/*!
+ * Old Chinese rips store GBK or Big5 text in tags that declare Latin-1, so taglib hands the bytes
+ * over one by one and the result plays back as mojibake. Such text is rebuilt from those bytes with
+ * each legacy encoding in turn, but only when the rebuilt string reads as Chinese: a western name
+ * with accents stays as it was.
+ */
+QString repairLegacyTagText(const QString& text)
+{
+    if(text.isEmpty()) {
+        return text;
+    }
+
+    QByteArray bytes;
+    bytes.reserve(text.size());
+
+    for(const QChar ch : text) {
+        if(ch.unicode() >= 0x0100) {
+            return text;
+        }
+        bytes.append(static_cast<char>(ch.unicode()));
+    }
+
+    if(!std::ranges::any_of(bytes, [](char byte) { return static_cast<unsigned char>(byte) >= 0x80; })) {
+        return text;
+    }
+
+    // The order matters: GBK data decoded as Big5 is usually still legible, so Chinese comes first.
+    static const std::array<QByteArray, 2> legacyEncodings{QByteArray{"GB18030"}, QByteArray{"Big5"}};
+
+    const auto looksChinese = [](const QString& candidate) {
+        qsizetype ideographs{0};
+
+        for(const QChar ch : candidate) {
+            const ushort code = ch.unicode();
+            if(code >= 0x4E00 && code <= 0x9FFF) {
+                ++ideographs;
+                continue;
+            }
+            if((code >= 0x3400 && code <= 0x4DBF)      // CJK extension A
+               || (code >= 0x3000 && code <= 0x303F)   // CJK punctuation
+               || (code >= 0xFF00 && code <= 0xFFEF)   // fullwidth forms
+               || (code >= 0x2E80 && code <= 0x2EFF)   // radicals
+               || code == 0x00B7 || code == 0x2018 || code == 0x2019 || code == 0x201C || code == 0x201D) {
+                continue;
+            }
+            // Digits, spaces and latin letters are normal inside a Chinese track title.
+            if(code < 0x0080) {
+                continue;
+            }
+            return false;
+        }
+
+        return ideographs >= 2 && ideographs * 5 >= candidate.size() * 3;
+    };
+
+    for(const auto& encoding : legacyEncodings) {
+        const auto decoded = Utils::decodeText(bytes, encoding);
+        if(decoded && looksChinese(*decoded)) {
+            return *decoded;
+        }
+    }
+
+    return text;
+}
+
 QString convertString(const TagLib::String& str)
 {
-    return QString::fromStdString(str.to8Bit(true));
+    return repairLegacyTagText(QString::fromStdString(str.to8Bit(true)));
 }
 
 TagLib::String convertString(const QString& str)
