@@ -2089,7 +2089,10 @@ void FullScreenNowPlaying::resizeEvent(QResizeEvent* event)
 
     // The transport strip shares the same left and right edges as the two columns above it, so the
     // seek bar and the mode / volume ends land on the same grid instead of floating in the middle.
-    const int barWidth = std::max(520, width() - 76);
+    // On a narrow surface the strip has to keep clear of the floating playlist entry in the corner,
+    // otherwise the level slider runs underneath it.
+    const int cornerReserve = width() < 1100 ? TrackListButtonSize + 16 : 0;
+    const int barWidth      = std::max(420, width() - 76 - cornerReserve);
     if(m_bottomBar->width() != barWidth) {
         m_bottomBar->setFixedWidth(barWidth);
     }
