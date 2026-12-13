@@ -503,7 +503,7 @@ bool AudioPipeline::init(const AudioFormat& format)
         return false;
     }
 
-    return enqueueAndWait([format](AudioPipeline& pipeline) -> bool {
+    return enqueueAndWaitForOutput(OutputInitWaitTimeout, [format](AudioPipeline& pipeline) -> bool {
         pipeline.setLastInitError({});
         pipeline.clearMappedPositionState();
         pipeline.resetPlaybackDelayState();

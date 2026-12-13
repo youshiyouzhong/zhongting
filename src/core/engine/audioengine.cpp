@@ -336,6 +336,7 @@ AudioEngine::AudioEngine(std::shared_ptr<AudioLoader> audioLoader, SettingsManag
     , m_pcmFrameDispatchQueued{false}
     , m_pipelineWakeTaskQueued{false}
     , m_outputReconnectQueued{false}
+    , m_outputRecoveryAttempts{0}
     , m_fadeController{&m_pipeline}
     , m_outputController{this, &m_pipeline}
     , m_volumeControlEnabled{m_settings->value<Settings::Core::VolumeControlEnabled>()}
@@ -2549,6 +2550,7 @@ void AudioEngine::reinitOutputForCurrentFormat()
         return;
     }
     publishPlaybackOutputInfo();
+    m_outputRecoveryAttempts = 0;
 
     if(wasPlaying) {
         if(auto stream = m_decoder.activeStream()) {
@@ -4040,6 +4042,42 @@ void AudioEngine::handleOutputStateChange(const AudioOutput::State state)
 
     qCInfo(ENGINE) << "Audio output disconnected; attempting to reinit current output";
     reinitOutputForCurrentFormat();
+
+    if(!m_pipeline.hasOutput()) {
+        scheduleOutputRecoveryAttempt();
+    }
+}
+
+void AudioEngine::scheduleOutputRecoveryAttempt()
+{
+    static constexpr int MaxOutputRecoveryAttempts = 8;
+
+    if(m_engineTaskQueue.isShuttingDown() || m_outputRecoveryAttempts >= MaxOutputRecoveryAttempts) {
+        m_outputRecoveryAttempts = 0;
+        return;
+    }
+
+    const int attempt = ++m_outputRecoveryAttempts;
+    const int delayMs = std::min(2000 + ((attempt - 1) * 2000), 10000);
+
+    qCInfo(ENGINE) << "Audio output still unavailable; retrying in" << delayMs << "ms (attempt" << attempt << "of"
+                   << MaxOutputRecoveryAttempts << ")";
+
+    QTimer::singleShot(delayMs, this, [this]() {
+        if(m_engineTaskQueue.isShuttingDown() || !m_format.isValid() || m_pipeline.hasOutput()) {
+            m_outputRecoveryAttempts = 0;
+            return;
+        }
+
+        reinitOutputForCurrentFormat();
+
+        if(m_pipeline.hasOutput()) {
+            m_outputRecoveryAttempts = 0;
+            return;
+        }
+
+        scheduleOutputRecoveryAttempt();
+    });
 }
 
 void AudioEngine::dispatchPendingLevelFrames()

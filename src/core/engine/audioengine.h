@@ -241,6 +241,7 @@ private:
     void cancelFadesForReinit();
     void interruptTransportFade();
     void reinitOutputForCurrentFormat();
+    void scheduleOutputRecoveryAttempt();
     void applyFadeResult(const FadeController::FadeResult& result);
     void beginAudiblePauseCompletion(uint64_t transportTransitionId);
     void maybeCompletePendingAudiblePause(uint64_t serial);
@@ -457,6 +458,7 @@ private:
     std::atomic<bool> m_pcmFrameDispatchQueued;
     std::atomic<bool> m_pipelineWakeTaskQueued;
     std::atomic<bool> m_outputReconnectQueued;
+    int m_outputRecoveryAttempts;
 
     std::unique_ptr<AudioAnalysisBus> m_analysisBus;
     std::unique_ptr<AudioAnalysisBus> m_visualisationAnalysisBus;

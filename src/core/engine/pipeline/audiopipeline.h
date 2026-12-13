@@ -528,7 +528,7 @@ private:
     }
 
     template <class Self, class Fn>
-    static auto enqueueAndWaitImpl(Self&& self, Fn&& fn) -> auto
+    static auto enqueueAndWaitImpl(Self&& self, Fn&& fn, std::chrono::seconds timeout = CommandWaitTimeout) -> auto
         requires std::invocable<Fn, PipelineView<Self>>
     {
         using View   = PipelineView<Self>;
@@ -560,7 +560,7 @@ private:
         }
 
         std::unique_lock lock{response->mutex};
-        if(!response->cv.wait_for(lock, CommandWaitTimeout, [response] { return response->done; })) {
+        if(!response->cv.wait_for(lock, timeout, [response] { return response->done; })) {
             qWarning() << "AudioPipeline command timed out";
             if constexpr(std::is_void_v<Result>) {
                 return false;
@@ -590,6 +590,15 @@ private:
         requires std::invocable<Fn, const AudioPipeline&>
     {
         return enqueueAndWaitImpl(*this, std::forward<Fn>(fn));
+    }
+
+    // Output backends may need a noticeably longer time than ordinary commands to come up, for example a
+    // Bluetooth endpoint waking from idle. Callers that start an output pass a larger deadline here.
+    template <class Fn>
+    auto enqueueAndWaitForOutput(std::chrono::seconds timeout, Fn&& fn) -> auto
+        requires std::invocable<Fn, AudioPipeline&>
+    {
+        return enqueueAndWaitImpl(*this, std::forward<Fn>(fn), timeout);
     }
 
     template <class Fn>
@@ -641,6 +650,7 @@ private:
     [[nodiscard]] bool isAudioThread() const;
 
     static constexpr auto CommandWaitTimeout{std::chrono::seconds(2)};
+    static constexpr auto OutputInitWaitTimeout{std::chrono::seconds(10)};
 
     LockFreeRingBuffer<FadeEvent> m_fadeEvents;
     PipelineThreadHost m_threadHost;

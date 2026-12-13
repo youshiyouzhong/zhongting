@@ -27,6 +27,7 @@
 #include <mmreg.h>
 
 #include <atomic>
+#include <chrono>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -86,9 +87,13 @@ private:
     void notifyDisconnected(const QString& reason);
     void resetClockTracking();
     [[nodiscard]] std::optional<UINT32> clockQueuedFrames(UINT32 paddingFrames);
-    QString getDeviceName(IMMDevice* device);
+    QString getDeviceName(IMMDevice* device) const;
     bool supportsExclusiveMode(IMMDevice* device);
-    static DWORD channelMaskForFormat(const AudioFormat& format);
+    bool isEndpointActive(IMMDevice* device) const;
+    ComPtr<IMMDevice> findActiveFallbackDevice(const QString& excludeId, QString& nameOut) const;
+    void resetAudioClientObjects();
+    void logEndpointVolumeState();
+        static DWORD channelMaskForFormat(const AudioFormat& format);
     static WAVEFORMATEXTENSIBLE createWaveFormat(const AudioFormat& format);
 
     AudioFormat m_format;
@@ -129,6 +134,7 @@ private:
     bool m_bufferEventAvailable;
     bool m_packetSubmitted;
     std::atomic<bool> m_initialised;
+
 
     WAVEFORMATEXTENSIBLE m_waveFormat;
 };

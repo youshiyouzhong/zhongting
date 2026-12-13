@@ -30,6 +30,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <endpointvolume.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <limits>
 #include <propvarutil.h>
@@ -389,6 +390,8 @@ bool WasapiOutput::init(const AudioFormat& format)
     }
 
     m_initialised.store(true, std::memory_order_release);
+
+    logEndpointVolumeState();
 
     if(m_audioVolume) {
         setVolume(m_volume);
@@ -969,13 +972,37 @@ bool WasapiOutput::initDevice()
     HRESULT deviceResult = E_FAIL;
     if(selection.isDefault) {
         deviceResult = m_deviceEnumerator->GetDefaultAudioEndpoint(eRender, eConsole, &m_audioDevice);
+        if(SUCCEEDED(deviceResult) && m_audioDevice && !isEndpointActive(m_audioDevice.Get())) {
+            // Windows can keep a disconnected endpoint (typically a Bluetooth headset) as the
+            // default device, in which case audio is sent nowhere. Prefer a live endpoint instead.
+            QString fallbackName;
+            ComPtr<IMMDevice> fallback = findActiveFallbackDevice({}, fallbackName);
+            if(fallback) {
+                qCWarning(WASAPI) << "Default output device is not active; using" << fallbackName
+                                  << "instead";
+                m_audioDevice = std::move(fallback);
+            }
+            else {
+                qCWarning(WASAPI) << "Default output device is not active and no active fallback exists";
+            }
+        }
     }
     else {
         deviceResult = m_deviceEnumerator->GetDevice(selection.endpointId.toStdWString().c_str(), &m_audioDevice);
     }
 
-    if(FAILED(deviceResult)) {
-        return handleError(deviceResult, u"Failed to open output device"_s);
+    if(FAILED(deviceResult) && selection.isDefault) {
+        QString fallbackName;
+        ComPtr<IMMDevice> fallback = findActiveFallbackDevice({}, fallbackName);
+        if(fallback) {
+            qCWarning(WASAPI) << "Failed to open the default output device; using" << fallbackName << "instead";
+            m_audioDevice = std::move(fallback);
+            deviceResult  = S_OK;
+        }
+    }
+
+    if(FAILED(deviceResult) || !m_audioDevice) {
+        return handleError(FAILED(deviceResult) ? deviceResult : E_FAIL, u"Failed to open output device"_s);
     }
 
     QString activeEndpointId;
@@ -994,7 +1021,42 @@ bool WasapiOutput::initDevice()
     }
 
     if(!initAudioClient()) {
-        return false;
+        if(!selection.isDefault) {
+            return false;
+        }
+
+        // Retry once on another active endpoint before giving up on playback.
+        QString fallbackName;
+        ComPtr<IMMDevice> fallback = findActiveFallbackDevice(activeEndpointId, fallbackName);
+        if(!fallback) {
+            qCWarning(WASAPI) << "Failed to initialise audio client and no active fallback device is available";
+            return false;
+        }
+
+        qCWarning(WASAPI) << "Failed to initialise audio client on the default device; retrying with"
+                          << fallbackName;
+
+        resetAudioClientObjects();
+        m_audioDevice = std::move(fallback);
+
+        QString fallbackId;
+        LPWSTR rawFallbackId{nullptr};
+        if(SUCCEEDED(m_audioDevice->GetId(&rawFallbackId)) && rawFallbackId) {
+            fallbackId = QString::fromWCharArray(rawFallbackId);
+        }
+        if(rawFallbackId) {
+            CoTaskMemFree(rawFallbackId);
+        }
+
+        {
+            const std::scoped_lock lock{m_deviceStateMutex};
+            m_activeEndpointId     = fallbackId;
+            m_followsDefaultDevice = true;
+        }
+
+        if(!initAudioClient()) {
+            return false;
+        }
     }
 
     registerDeviceNotifications(selection.isDefault);
@@ -1431,6 +1493,124 @@ void WasapiOutput::uninitDevice()
     uninitialiseMmcss();
 }
 
+bool WasapiOutput::isEndpointActive(IMMDevice* device) const
+{
+    if(!device) {
+        return false;
+    }
+
+    DWORD state{DEVICE_STATE_DISABLED};
+    if(FAILED(device->GetState(&state))) {
+        return false;
+    }
+
+    return state == DEVICE_STATE_ACTIVE;
+}
+
+ComPtr<IMMDevice> WasapiOutput::findActiveFallbackDevice(const QString& excludeId, QString& nameOut) const
+{
+    nameOut.clear();
+
+    if(!m_deviceEnumerator) {
+        return {};
+    }
+
+    ComPtr<IMMDeviceCollection> collection;
+    if(FAILED(m_deviceEnumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection)) || !collection) {
+        return {};
+    }
+
+    UINT count{0};
+    if(FAILED(collection->GetCount(&count))) {
+        return {};
+    }
+
+    for(UINT i{0}; i < count; ++i) {
+        ComPtr<IMMDevice> device;
+        if(FAILED(collection->Item(i, &device)) || !device) {
+            continue;
+        }
+
+        LPWSTR rawId{nullptr};
+        QString deviceId;
+        if(SUCCEEDED(device->GetId(&rawId)) && rawId) {
+            deviceId = QString::fromWCharArray(rawId);
+        }
+        if(rawId) {
+            CoTaskMemFree(rawId);
+        }
+
+        if(!excludeId.isEmpty() && deviceId == excludeId) {
+            continue;
+        }
+
+        const QString name = getDeviceName(device.Get());
+        if(name.isEmpty()) {
+            continue;
+        }
+
+        nameOut = name;
+        return device;
+    }
+
+    return {};
+}
+
+void WasapiOutput::resetAudioClientObjects()
+{
+    if(m_audioClient) {
+        const HRESULT stopResult = m_audioClient->Stop();
+        if(FAILED(stopResult) && stopResult != AUDCLNT_E_NOT_STOPPED && stopResult != AUDCLNT_E_NOT_INITIALIZED) {
+            qCWarning(WASAPI) << "Failed to stop WASAPI client while rebinding:" << resultToError(stopResult);
+        }
+    }
+
+    m_audioVolume.Reset();
+    m_renderClient.Reset();
+    m_audioClock.Reset();
+    m_audioClient.Reset();
+
+    if(m_bufferEvent) {
+        CloseHandle(m_bufferEvent);
+        m_bufferEvent = nullptr;
+    }
+
+    m_started              = false;
+    m_bufferFrames         = 0;
+    m_bufferFrameCount     = 0;
+    m_latency              = 0.0;
+    m_clockFrequency       = 0;
+    m_clockBasePosition    = 0;
+    m_clockSubmittedFrames = 0;
+    m_clockBaseValid       = false;
+    m_bufferEventAvailable = false;
+    m_packetSubmitted      = false;
+    m_waveFormat           = {};
+}
+
+void WasapiOutput::logEndpointVolumeState()
+{
+    if(!m_audioDevice || m_exclusiveMode) {
+        return;
+    }
+
+    ComPtr<IAudioEndpointVolume> endpointVolume;
+    if(FAILED(m_audioDevice->Activate(__uuidof(IAudioEndpointVolume), CLSCTX_ALL, nullptr, &endpointVolume))
+       || !endpointVolume) {
+        return;
+    }
+
+    BOOL muted{FALSE};
+    if(SUCCEEDED(endpointVolume->GetMute(&muted)) && muted) {
+        qCWarning(WASAPI) << "Output endpoint is muted in Windows - playback will be silent";
+    }
+
+    float level{1.0F};
+    if(SUCCEEDED(endpointVolume->GetMasterVolumeLevelScalar(&level)) && level <= 0.0F) {
+        qCWarning(WASAPI) << "Output endpoint volume is 0% in Windows - playback will be silent";
+    }
+}
+
 bool WasapiOutput::handleError(const HRESULT result, const QString& action, const bool runtime)
 {
     m_error = u"%1: %2"_s.arg(action, resultToError(result));
@@ -1449,7 +1629,7 @@ bool WasapiOutput::handleError(const HRESULT result, const QString& action, cons
     return false;
 }
 
-QString WasapiOutput::getDeviceName(IMMDevice* device)
+QString WasapiOutput::getDeviceName(IMMDevice* device) const
 {
     if(!device) {
         return {};
