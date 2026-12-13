@@ -190,7 +190,7 @@ QString richTextToHtml(const RichText& richText, const QColor& linkColour, int d
         }
         else {
             html += u"<tr><td align=\"left\" valign=\"top\">%1</td>"
-                    "<td align=\"right\" valign=\"top\">%2</td></tr>"_s.arg(richTextSpansToHtml(left, linkColour),
+                    u"<td align=\"right\" valign=\"top\">%2</td></tr>"_s.arg(richTextSpansToHtml(left, linkColour),
                                                                             richTextSpansToHtml(right, linkColour));
         }
     };

@@ -190,6 +190,7 @@ constexpr auto EditThemeAppearance       = "Edit.ThemeAppearance";
 constexpr auto SearchPlaylist            = "Edit.SearchPlaylist";
 constexpr auto LayoutEditing             = "Layout.LayoutEditing";
 constexpr auto LockSplitters             = "Layout.LockSplitters";
+constexpr auto FullScreenPlayer          = "View.FullScreenPlayer";
 constexpr auto MenuBarInToolbar          = "Layout.MenuBarInToolbar";
 constexpr auto LockToolbars              = "Layout.LockToolbars";
 constexpr auto QuickSetup                = "View.QuickSetup";

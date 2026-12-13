@@ -118,6 +118,11 @@ if(UNIX)
     endif()
 endif()
 
+if(MSVC)
+    # Source files are UTF-8 encoded, which MSVC does not assume for narrow literals by default.
+    list(APPEND FOOYIN_COMPILE_OPTIONS /utf-8)
+endif()
+
 list(
     APPEND FOOYIN_COMPILE_DEFINITIONS
     QT_USE_QSTRINGBUILDER

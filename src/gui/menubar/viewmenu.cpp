@@ -113,6 +113,17 @@ ViewMenu::ViewMenu(ActionManager* actionManager, SettingsManager* settings, QObj
     showNowPlayingCmd->setCategories(viewCategory);
     viewMenu->addAction(showNowPlayingCmd, Actions::Groups::Three);
     QObject::connect(showNowPlaying, &QAction::triggered, this, &ViewMenu::showNowPlaying);
+
+    viewMenu->addSeparator(Actions::Groups::Three);
+
+    auto* fullScreenPlayer = new QAction(tr("Full screen pla&yer"), this);
+    fullScreenPlayer->setStatusTip(tr("Open the full screen now playing window"));
+    auto* fullScreenPlayerCmd
+        = m_actionManager->registerAction(fullScreenPlayer, Constants::Actions::FullScreenPlayer);
+    fullScreenPlayerCmd->setCategories(viewCategory);
+    fullScreenPlayerCmd->setDefaultShortcut(QKeySequence{Qt::CTRL | Qt::SHIFT | Qt::Key_F});
+    viewMenu->addAction(fullScreenPlayerCmd, Actions::Groups::Three);
+    QObject::connect(fullScreenPlayer, &QAction::triggered, this, &ViewMenu::openFullScreenPlayer);
 }
 
 void ViewMenu::registerDspSettingsActions(DspSettingsRegistry* registry, DspSettingsController* controller)

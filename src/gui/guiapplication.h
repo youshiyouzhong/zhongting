@@ -48,6 +48,10 @@ class QAction;
 class QStyle;
 
 namespace Fooyin {
+namespace NowPlaying {
+class FullScreenNowPlaying;
+}
+
 class ActionManager;
 class AdvancedSettingsRegistry;
 class Application;
@@ -111,6 +115,8 @@ public:
     void toggleMute() const;
 
     void createNewLayout();
+
+    void showFullScreenPlayer();
 
     void createNewAutoPlaylist(std::function<void(Playlist*)> onFinished = {});
     void editAutoPlaylist(const UId& playlistId);
@@ -267,6 +273,7 @@ private:
     std::unique_ptr<LogWidget> m_logWidget;
     QPointer<QueueViewer> m_playbackQueueWidget;
     QPointer<PlaylistManagerWidget> m_playlistManagerWidget;
+    NowPlaying::FullScreenNowPlaying* m_fullScreenPlayer{nullptr};
     Widgets* m_widgets;
     ConversionController* m_conversionController;
     VerificationController* m_verificationController;

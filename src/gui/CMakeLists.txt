@@ -381,6 +381,12 @@ set(SOURCES
     metadatalookup/sources/musicbrainzmetadata.h
     metadatalookup/trackmatchmodel.cpp
     metadatalookup/trackmatchmodel.h
+    nowplaying/fullscreennowplaying.cpp
+    nowplaying/fullscreennowplaying.h
+    nowplaying/lyricscroller.cpp
+    nowplaying/lyricscroller.h
+    nowplaying/lyricsparser.cpp
+    nowplaying/lyricsparser.h
     nowplayingoutput/nowplayingoutputpage.cpp
     nowplayingoutput/nowplayingoutputpage.h
     nowplayingoutput/nowplayingoutputservice.cpp

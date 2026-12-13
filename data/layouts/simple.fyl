@@ -52,7 +52,10 @@
                                         "State": "AAAA/wAAAAEAAAACAAABfQAAAPEA/////wEAAAACAA==",
                                         "Widgets": [
                                             {
-                                                "LibraryTree": {}
+                                                "LibraryTree": {
+                                                    "ControlsPosition": 0,
+                                                    "ShowControls": true
+                                                }
                                             },
                                             {
                                                 "ArtworkPanel": {}

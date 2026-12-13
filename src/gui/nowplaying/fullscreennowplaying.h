@@ -1,0 +1,216 @@
+/*
+ * Fooyin
+ * Copyright © 2026, zhongting
+ *
+ * Fooyin is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Fooyin is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with Fooyin.  If not, see <http://www.gnu.org/licenses/>.
+ *
+ */
+
+#pragma once
+
+#include <core/player/playerdefs.h>
+#include <core/track.h>
+
+#include <QColor>
+#include <QIcon>
+#include <QPixmap>
+#include <QString>
+#include <QWidget>
+
+class QLabel;
+class QListWidget;
+class QPropertyAnimation;
+class QSlider;
+class QTimer;
+class QToolButton;
+class QVariantAnimation;
+
+namespace Fooyin {
+class CoverProvider;
+class MusicLibrary;
+class Playlist;
+class PlayerController;
+class PlaylistHandler;
+class SettingsManager;
+
+namespace NowPlaying {
+class LyricScroller;
+
+/*!
+ * Turntable styled artwork: a dark brushed chassis carrying a vinyl disc with the album art printed
+ * on its label, a tonearm above it, and an accent rim whose colour is sampled from the artwork.
+ *
+ * The record spins while playback runs and coasts to a stop when it pauses, while the tonearm swings
+ * out over the chassis and drops onto the pressing with the same state change.
+ */
+class Turntable : public QWidget
+{
+public:
+    explicit Turntable(QWidget* parent = nullptr);
+
+    void setCover(const QPixmap& cover);
+    void setPlaying(bool playing);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    void refreshAccent();
+    void buildPlateCache();
+    void buildRecordCache();
+    void advanceSpin();
+
+    QPixmap m_cover;
+    QPixmap m_plateCache;
+    QPixmap m_recordCache;
+    QColor m_accent;
+    qreal m_recordSide;
+
+    QTimer* m_spinTimer;
+    QVariantAnimation* m_armAnimation;
+
+    qreal m_angle;
+    qreal m_spinVelocity;
+    qreal m_armDrop;
+    bool m_playing;
+};
+
+/*!
+ * Full screen "now playing" window in the style of a mobile music player.
+ *
+ * The window replaces nothing: it is a separate top level surface that mirrors the current
+ * playback state. It shows a blurred artwork backdrop, the artwork itself, titled metadata and
+ * smoothly scrolling lyrics, with transport, seek, play mode and volume controls along the bottom.
+ *
+ * Playback state is read from @p playerController and artwork from @p coverProvider, so every
+ * control stays in sync with the rest of the application. Lyrics are taken from embedded tags or a
+ * sibling .lrc file, see @fn readLyrics.
+ */
+class FullScreenNowPlaying : public QWidget
+{
+    Q_OBJECT
+
+public:
+    FullScreenNowPlaying(PlayerController* playerController, CoverProvider* coverProvider, MusicLibrary* library,
+                         PlaylistHandler* playlistHandler, SettingsManager* settings, QWidget* parent = nullptr);
+    ~FullScreenNowPlaying() override;
+
+    /*! Shows the window full screen and refreshes it from the current playback state. */
+    void showNowPlaying();
+
+Q_SIGNALS:
+    void closed();
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void closeEvent(QCloseEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
+private:
+    void buildUi();
+    void connectPlayer();
+
+    void currentTrackChanged(const Track& track);
+    void playStateChanged(Player::PlayState state);
+    void positionChanged(uint64_t ms);
+    void playModeChanged();
+    void outputVolumeChanged(double volume);
+    void coverAdded(const Track& track);
+
+    void updateTrackInfo();
+    void updateMetadataLabels();
+    void updatePlayState();
+    void updatePlayMode();
+    void updateVolumeIcon();
+    void updateSeekRange();
+
+    void loadCover();
+    void loadLyrics();
+    void refreshBackground();
+
+    void seekTo(int ms);
+    void cyclePlayMode();
+    void toggleWindowMode();
+    void exitNowPlaying();
+    void changeVolume(int delta);
+    void toggleMute();
+
+    void buildTrackListPanel();
+    void refreshTrackList();
+    void toggleTrackList();
+    void setTrackListOpen(bool open);
+    void layoutTrackListButton();
+    void layoutTrackListPanel();
+    void playTrackAt(int row);
+    void updatePlayingRow();
+
+    [[nodiscard]] QIcon darkIcon(const char* name) const;
+    [[nodiscard]] QIcon lightIcon(const char* name) const;
+    [[nodiscard]] static QString formatTime(uint64_t ms);
+
+    PlayerController* m_playerController;
+    CoverProvider* m_coverProvider;
+    MusicLibrary* m_library;
+    PlaylistHandler* m_playlistHandler;
+    SettingsManager* m_settings;
+
+    Track m_track;
+    QPixmap m_cover;
+    QPixmap m_background;
+
+    TrackList m_libraryTracks;
+    Playlist* m_trackListPlaylist;
+    QWidget* m_trackListPanel;
+    QListWidget* m_trackListView;
+    QLabel* m_trackListCount;
+    QPropertyAnimation* m_trackListAnimation;
+    bool m_trackListOpen;
+    int m_trackListWidth;
+
+    Turntable* m_turntable;
+    LyricScroller* m_lyrics;
+
+    QLabel* m_title;
+    QLabel* m_artist;
+    QLabel* m_album;
+    QLabel* m_elapsed;
+    QLabel* m_total;
+
+    QString m_titleText;
+    QString m_artistText;
+    QString m_albumText;
+
+    QSlider* m_seek;
+    QSlider* m_volume;
+
+    QToolButton* m_collapse;
+    QToolButton* m_fullScreenButton;
+    QToolButton* m_trackListButton;
+    QToolButton* m_prev;
+    QToolButton* m_playPause;
+    QToolButton* m_next;
+    QToolButton* m_mode;
+    QToolButton* m_volumeIcon;
+    QWidget* m_bottomBar;
+
+    bool m_seeking;
+    double m_lastVolume;
+};
+} // namespace NowPlaying
+} // namespace Fooyin

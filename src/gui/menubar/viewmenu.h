@@ -52,6 +52,7 @@ Q_SIGNALS:
     void openLog();
     void openScriptEditor();
     void showNowPlaying();
+    void openFullScreenPlayer();
 
 private:
     void refreshDspSettingsActions(DspSettingsController* controller);

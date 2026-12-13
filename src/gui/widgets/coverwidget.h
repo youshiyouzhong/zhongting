@@ -47,6 +47,7 @@ enum class CoverAction : uint8_t
     NextArtworkType,
     ShowTrack,
     OpenProperties,
+    ShowFullScreenPlayer,
 };
 
 class CoverWidget : public FyWidget
@@ -98,6 +99,7 @@ public:
 
 Q_SIGNALS:
     void configChanged();
+    void requestFullScreenPlayer();
     void requestPropertiesDialog(const Fooyin::TrackList& tracks);
     void requestArtworkSearch(const Fooyin::TrackList& tracks, Fooyin::Track::Cover type, bool quick);
     void requestArtworkRemoval(const Fooyin::TrackList& tracks, Fooyin::Track::Cover type);

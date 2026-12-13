@@ -680,6 +680,14 @@ void CoverWidget::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // A plain left click opens the full screen player, which is the expected shortcut for the artwork.
+    // Skip it while the layout is being edited so the widget can still be picked up and moved.
+    if(event->button() == Qt::LeftButton && !m_settings->value<Settings::Gui::LayoutEditing>()) {
+        Q_EMIT requestFullScreenPlayer();
+        event->accept();
+        return;
+    }
+
     FyWidget::mousePressEvent(event);
 }
 
@@ -928,6 +936,9 @@ void CoverWidget::performAction(const CoverAction action)
             if(m_track.isValid()) {
                 Q_EMIT requestPropertiesDialog({m_track});
             }
+            break;
+        case CoverAction::ShowFullScreenPlayer:
+            Q_EMIT requestFullScreenPlayer();
             break;
     }
 }

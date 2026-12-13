@@ -43,6 +43,7 @@
 #include "menubar/playbackmenu.h"
 #include "menubar/viewmenu.h"
 #include "metadatalookup/metadatalookupdialog.h"
+#include "nowplaying/fullscreennowplaying.h"
 #include "playlist/manager/playlistmanagerwidget.h"
 #include "playlist/playlistcontroller.h"
 #include "playlist/playlistuicontroller.h"
@@ -142,6 +143,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSignalBlocker>
+#include <QScreen>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -362,7 +364,10 @@ GuiApplication::GuiApplication(Application* core)
     });
 }
 
-GuiApplication::~GuiApplication() = default;
+GuiApplication::~GuiApplication()
+{
+    delete m_fullScreenPlayer;
+}
 
 void GuiApplication::startup()
 {
@@ -372,6 +377,10 @@ void GuiApplication::startup()
 void GuiApplication::shutdown()
 {
     qApp->removeEventFilter(this);
+
+    if(m_fullScreenPlayer) {
+        m_fullScreenPlayer->hide();
+    }
 
     FyStateSettings stateSettings;
     m_logWidget->saveState(stateSettings);
@@ -898,6 +907,7 @@ void GuiApplication::setupConnections()
     QObject::connect(m_viewMenu, &ViewMenu::openQuickSetup, this, &GuiApplication::showQuickSetup);
     QObject::connect(m_viewMenu, &ViewMenu::openPlaybackQueue, this, &GuiApplication::showPlaybackQueue);
     QObject::connect(m_viewMenu, &ViewMenu::openPlaylistManager, this, &GuiApplication::showPlaylistManager);
+    QObject::connect(m_viewMenu, &ViewMenu::openFullScreenPlayer, this, &GuiApplication::showFullScreenPlayer);
     QObject::connect(m_viewMenu, &ViewMenu::openLibraryTree, m_widgets, &Widgets::showLibraryTree);
     QObject::connect(m_viewMenu, &ViewMenu::focusSearchBar, this, &GuiApplication::focusSearchBar);
     QObject::connect(m_viewMenu, &ViewMenu::openLog, this, [this]() {
@@ -2310,6 +2320,20 @@ void GuiApplication::showPlaylistManager()
     m_playlistManagerWidget->show();
     m_playlistManagerWidget->raise();
     m_playlistManagerWidget->activateWindow();
+}
+
+void GuiApplication::showFullScreenPlayer()
+{
+    if(!m_fullScreenPlayer) {
+        m_fullScreenPlayer = new NowPlaying::FullScreenNowPlaying(m_playerController, &m_coverProvider, m_library,
+                                                                  m_playlistHandler, m_settings);
+
+        if(QScreen* screen = m_mainWindow->screen()) {
+            m_fullScreenPlayer->setScreen(screen);
+        }
+    }
+
+    m_fullScreenPlayer->showNowPlaying();
 }
 
 bool GuiApplication::focusIntegratedPlaylistSearch() const

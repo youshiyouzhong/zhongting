@@ -416,6 +416,8 @@ void Widgets::registerWidgets()
                              &CoverWidget::reloadCover);
             QObject::connect(coverWidget, &CoverWidget::requestPropertiesDialog, m_gui->trackSelection(),
                              &TrackSelectionController::requestPropertiesDialog);
+            QObject::connect(coverWidget, &CoverWidget::requestFullScreenPlayer, m_gui,
+                             &GuiApplication::showFullScreenPlayer);
             QObject::connect(coverWidget, &CoverWidget::requestArtworkSearch, this, &Widgets::showArtworkDialog);
             QObject::connect(coverWidget, &CoverWidget::requestArtworkRemoval, this, &Widgets::removeArtwork);
             QObject::connect(coverWidget, &CoverWidget::requestArtworkEmbedding, this, &Widgets::embedArtwork);
