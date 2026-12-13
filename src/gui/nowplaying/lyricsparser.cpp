@@ -53,6 +53,16 @@ QString decode(const QByteArray& data)
     return text;
 }
 
+bool looksLikeCreditLine(const QString& text)
+{
+    // "词：某某" / "编曲：某某" style headings are credits, never lyrics, even when a sloppy
+    // exporter timestamps them at the zero mark.
+    static const QRegularExpression creditRe{
+        QStringLiteral("^(作词|作曲|编曲|词|曲|演唱|歌手|专辑|出品|制作人|制作|监制|混音|录音|和声|"
+                       "吉他|贝斯|鼓|键盘|统筹|企划|发行|宣传|母带)\\s*[:：]")};
+    return creditRe.match(text).hasMatch();
+}
+
 QString readLocalLyrics(const Track& track)
 {
     const QFileInfo info{track.filepath()};
@@ -113,6 +123,7 @@ QVector<LyricLine> parseLyrics(const QString& content)
                                              QRegularExpression::CaseInsensitiveOption};
 
     QVector<LyricLine> lines;
+    QVector<LyricLine> untimedLines;
     qint64 offset{0};
 
     const QStringList rawLines = content.split(QLatin1Char('\n'));
@@ -165,14 +176,25 @@ QVector<LyricLine> parseLyrics(const QString& content)
         text = text.trimmed();
 
         if(stamps.empty()) {
-            // Metadata tags such as [ar:…] are dropped, everything else is treated as plain lyrics.
+            // Heading lines such as "词：某某" carry no timestamp. Keep them only for a file that is
+            // not synchronised at all, otherwise they would scroll past as if they were lyrics.
             if(!text.isEmpty() && text.at(0) != QLatin1Char('[')) {
-                lines.push_back({0, text});
+                untimedLines.push_back({0, text});
             }
             continue;
         }
 
         if(text.isEmpty()) {
+            continue;
+        }
+
+        if(looksLikeCreditLine(text)) {
+            continue;
+        }
+
+        // A very first entry shaped like "song title - artist" is the file heading, not a lyric.
+        const uint64_t firstStamp = *std::min_element(stamps.begin(), stamps.end());
+        if(firstStamp == 0U && text.contains(QStringLiteral(" - ")) && text.size() <= 40) {
             continue;
         }
 
@@ -183,11 +205,13 @@ QVector<LyricLine> parseLyrics(const QString& content)
     }
 
     if(isSynchronised(lines)) {
+        // Timed lyrics win: the untimed heading lines are dropped so they never precede the words.
         std::stable_sort(lines.begin(), lines.end(),
                          [](const LyricLine& lhs, const LyricLine& rhs) { return lhs.time < rhs.time; });
+        return lines;
     }
 
-    return lines;
+    return untimedLines;
 }
 
 bool isSynchronised(const QVector<LyricLine>& lines)

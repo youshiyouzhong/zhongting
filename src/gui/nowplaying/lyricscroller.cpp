@@ -34,7 +34,7 @@
 namespace Fooyin::NowPlaying {
 namespace {
 constexpr int HorizontalPadding = 12;
-constexpr int LineGap           = 26;
+constexpr int LineGap           = 16;
 constexpr int ScrollDuration    = 420;
 } // namespace
 
@@ -45,9 +45,9 @@ LyricScroller::LyricScroller(QWidget* parent)
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    m_activeFont.setPixelSize(26);
+    m_activeFont.setPixelSize(24);
     m_activeFont.setWeight(QFont::DemiBold);
-    m_inactiveFont.setPixelSize(17);
+    m_inactiveFont.setPixelSize(16);
 
     m_animation->setDuration(ScrollDuration);
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
@@ -177,7 +177,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
 
     if(m_lines.empty()) {
         painter.setFont(m_inactiveFont);
-        painter.setPen(QColor{255, 255, 255, 96});
+        painter.setPen(QColor{255, 255, 255, 150});
         painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无歌词"));
         return;
     }
@@ -214,7 +214,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         const QFont font = active ? m_activeFont : m_inactiveFont;
         painter.setFont(font);
 
-        int alpha = std::clamp(172 - distance * 24, 64, 172);
+        int alpha = std::clamp(190 - distance * 20, 96, 190);
         if(!active && i == m_hovered) {
             alpha = std::min(alpha + 60, 232);
         }

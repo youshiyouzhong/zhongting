@@ -1459,12 +1459,13 @@ void LibraryTreeWidget::handleDoubleClick(const QModelIndex& index)
     }
 
     if(m_doubleClickAction == TrackAction::Play) {
-        if(m_config.expandOnSingleClick && m_sortProxy->hasChildren(index)) {
-            handlePlayback({index});
+        // A group stays a group: double clicking an artist or album just expands it, the way the tree
+        // has always behaved. Only a song row starts playback, and it plays the album it sits in.
+        if(m_sortProxy->hasChildren(index)) {
+            return;
         }
-        else {
-            handlePlayTrack(index);
-        }
+
+        handlePlayTrack(index);
         return;
     }
 

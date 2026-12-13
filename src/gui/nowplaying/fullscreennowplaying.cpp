@@ -41,6 +41,7 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
+#include <QGraphicsDropShadowEffect>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGradient>
@@ -79,15 +80,15 @@ namespace Fooyin::NowPlaying {
 namespace {
 constexpr int SeekStepMs         = 5000;
 constexpr int VolumeStep         = 5;
-constexpr int BottomBarMaxWidth  = 980;
 
 constexpr int TrackPanelMinWidth = 300;
-constexpr int TrackPanelMaxWidth = 430;
-constexpr int TrackPanelShare    = 30; // percent of the window width
+constexpr int TrackPanelMaxWidth = 360;
+constexpr int TrackPanelShare    = 24; // percent of the window width
+constexpr int TrackPanelInset    = 12;
 constexpr int TrackPanelDuration = 220;
 constexpr int TrackRowHeight     = 56;
 constexpr int TrackListButtonSize   = 44;
-constexpr int TrackListButtonMargin = 24;
+constexpr int TrackListButtonMargin = 38;
 
 /*!
  * Two line list rows: title on top, artist below, duration trailing right.
@@ -190,6 +191,7 @@ public:
 enum class WindowGlyph : uint8_t
 {
     FullScreen,
+    ChevronDown,
 };
 
 QPixmap windowGlyphPixmap(WindowGlyph glyph, int size)
@@ -225,6 +227,16 @@ QPixmap windowGlyphPixmap(WindowGlyph glyph, int size)
 
             painter.drawLine(QPointF{box.right() - arm, box.bottom()}, QPointF{box.right(), box.bottom()});
             painter.drawLine(QPointF{box.right(), box.bottom() - arm}, QPointF{box.right(), box.bottom()});
+            break;
+        }
+        case WindowGlyph::ChevronDown: {
+            // A plain chevron: a down arrow with a stem reads as a download button.
+            const QRectF chevron{box.left(), box.top() + (box.height() * 0.16), box.width(),
+                                 box.height() * 0.68};
+            painter.drawLine(QPointF{chevron.left(), chevron.top()},
+                             QPointF{chevron.center().x(), chevron.bottom()});
+            painter.drawLine(QPointF{chevron.center().x(), chevron.bottom()},
+                             QPointF{chevron.right(), chevron.top()});
             break;
         }
     }
@@ -277,10 +289,11 @@ TurntableGeometry turntableGeometry(const QRectF& area)
                                   area.center().y() - (geometry.plateSide / 2.0) + (side * 0.028),
                                   geometry.plateSide, geometry.plateSide};
 
-    // The glass panel is inset into the bezel, which is what gives the deck a visible edge.
-    const qreal inset      = geometry.plateSide * 0.018;
+    // The glass panel is inset into the bezel, which is what gives the deck a visible edge. The inset
+    // is wide enough that the bezel reads as a solid machined ring, not as a second outline.
+    const qreal inset      = geometry.plateSide * 0.028;
     geometry.panel         = geometry.plate.adjusted(inset, inset, -inset, -inset);
-    geometry.panelRadius   = geometry.plateSide * 0.030;
+    geometry.panelRadius   = geometry.plateSide * 0.024;
     geometry.platterCenter = geometry.panel.center();
     geometry.platterRadius = geometry.plateSide * 0.362;
     geometry.discDia       = geometry.plateSide * 0.660;
@@ -294,8 +307,10 @@ TurntableGeometry turntableGeometry(const QRectF& area)
 
 QPointF tonearmHub(const TurntableGeometry& geometry)
 {
-    // High and inboard on the panel, so the beam and its counterweight stay over the deck.
-    return QPointF{geometry.panel.right() - (geometry.plateSide * 0.096),
+    // High and inboard on the panel, so the beam and its counterweight stay over the deck. The pivot
+    // sits clear of the platter by more than the head is wide, which is what lets the parked arm hang
+    // beside the pressing instead of touching it.
+    return QPointF{geometry.panel.right() - (geometry.plateSide * 0.074),
                    geometry.panel.top() + (geometry.plateSide * 0.170)};
 }
 
@@ -305,7 +320,7 @@ QPointF tonearmHub(const TurntableGeometry& geometry)
  */
 QColor tonearmContrast()
 {
-    const QColor deck{26, 27, 34};
+    const QColor deck{34, 35, 43};
     return QColor{255 - deck.red(), 255 - deck.green(), 255 - deck.blue()};
 }
 
@@ -586,12 +601,12 @@ void Turntable::buildPlateCache()
     painter.setPen(Qt::NoPen);
 
     // Ambient accent light spilling behind the deck, wide and very soft.
-    QRadialGradient ambient{geometry.platterCenter, side * 0.88};
-    ambient.setColorAt(0.00, QColor{accent.red(), accent.green(), accent.blue(), 42});
-    ambient.setColorAt(0.42, QColor{accent.red(), accent.green(), accent.blue(), 16});
+    QRadialGradient ambient{geometry.platterCenter, side * 0.92};
+    ambient.setColorAt(0.00, QColor{accent.red(), accent.green(), accent.blue(), 56});
+    ambient.setColorAt(0.42, QColor{accent.red(), accent.green(), accent.blue(), 22});
     ambient.setColorAt(1.00, QColor{accent.red(), accent.green(), accent.blue(), 0});
     painter.setBrush(ambient);
-    painter.drawEllipse(geometry.platterCenter, side * 0.88, side * 0.88);
+    painter.drawEllipse(geometry.platterCenter, side * 0.92, side * 0.92);
 
     // Two light layers are enough to lift the deck off the background, and anything heavier starts
     // to read as a slab sitting in a hole.
@@ -604,15 +619,14 @@ void Turntable::buildPlateCache()
     }
 
     // Bezel: the machined edge of the body. One flat tone, so no corner of the deck reads lighter
-    // than the rest - the shape carries the body, not a directional gradient.
-    painter.setBrush(QColor{28, 29, 36});
+    // than the rest - the shape carries the body, not a directional gradient. It stays a couple of
+    // steps above the backdrop, otherwise the deck disappears into the blurred artwork.
+    painter.setBrush(QColor{34, 35, 43});
     painter.drawRoundedRect(geometry.plate, geometry.plateRadius, geometry.plateRadius);
 
-    // Rim light running evenly round the whole edge.
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen{QColor{255, 255, 255, 34}, 1.0});
-    painter.drawRoundedRect(geometry.plate.adjusted(0.5, 0.5, -0.5, -0.5), geometry.plateRadius - 0.5,
-                            geometry.plateRadius - 0.5);
+    // Edge of the body: no rim stroke at all. A 1px stroke doubles into two parallel lines once the
+    // window is scaled 2x, so the silhouette is carried by the drop shadow alone and the bezel simply
+    // stops against the backdrop.
 
     // Glass panel inlaid into the bezel.
     QPainterPath panelPath;
@@ -621,7 +635,7 @@ void Turntable::buildPlateCache()
     painter.save();
     painter.setClipPath(panelPath);
 
-    painter.setBrush(QColor{17, 18, 24});
+    painter.setBrush(QColor{22, 23, 30});
     painter.drawRect(geometry.panel);
 
     if(!m_cover.isNull()) {
@@ -649,19 +663,13 @@ void Turntable::buildPlateCache()
 
     painter.restore();
 
-    // Panel edge: a hairline highlight plus the accent seam of the inlay.
-    painter.setBrush(Qt::NoBrush);
-    painter.setPen(QPen{QColor{255, 255, 255, 38}, 1.0});
-    painter.drawPath(panelPath);
-    painter.setPen(QPen{QColor{accent.red(), accent.green(), accent.blue(), 46}, 1.6});
-    painter.drawRoundedRect(geometry.panel.adjusted(-1.6, -1.6, 1.6, 1.6), geometry.panelRadius + 1.6,
-                            geometry.panelRadius + 1.6);
-
-    // Inner shadow, so the glass reads as sitting below the bezel rather than on top of it.
-    for(int depth{1}; depth <= 3; ++depth) {
-        painter.setPen(QPen{QColor{0, 0, 0, 74 - (depth * 18)}, 1.0});
-        painter.drawRoundedRect(geometry.panel.adjusted(depth, depth, -depth, -depth), geometry.panelRadius,
-                                geometry.panelRadius);
+    // Inner shadow, so the glass reads as sitting below the bezel rather than on top of it. Many thin
+    // rings that fade out imitate a blur, because four hard rings still draw a line at this size.
+    for(int ring{0}; ring < 14; ++ring) {
+        const int alpha = std::max(1, 34 - (ring * 3));
+        painter.setPen(QPen{QColor{0, 0, 0, alpha}, 1.0});
+        painter.drawRoundedRect(geometry.panel.adjusted(ring * 0.8, ring * 0.8, -ring * 0.8, -ring * 0.8),
+                                geometry.panelRadius, geometry.panelRadius);
     }
 
     // ---- Platter ----------------------------------------------------------------
@@ -1153,8 +1161,7 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_turntable{nullptr}
     , m_lyrics{nullptr}
     , m_title{nullptr}
-    , m_artist{nullptr}
-    , m_album{nullptr}
+    , m_meta{nullptr}
     , m_elapsed{nullptr}
     , m_total{nullptr}
     , m_seek{nullptr}
@@ -1236,17 +1243,17 @@ void FullScreenNowPlaying::buildUi()
     topBar->setSpacing(10);
 
     m_collapse = new QToolButton{this};
-    m_collapse->setIcon(darkIcon(Constants::Icons::Down));
-    m_collapse->setIconSize(QSize{22, 22});
-    m_collapse->setFixedSize(40, 40);
+    m_collapse->setIcon(windowGlyphIcon(WindowGlyph::ChevronDown));
+    m_collapse->setIconSize(QSize{24, 24});
+    m_collapse->setFixedSize(44, 44);
     m_collapse->setCursor(Qt::PointingHandCursor);
     m_collapse->setToolTip(QStringLiteral("退出全屏播放 (Esc)"));
     QObject::connect(m_collapse, &QToolButton::clicked, this, &FullScreenNowPlaying::exitNowPlaying);
 
     m_fullScreenButton = new QToolButton{this};
     m_fullScreenButton->setIcon(windowGlyphIcon(WindowGlyph::FullScreen));
-    m_fullScreenButton->setIconSize(QSize{17, 17});
-    m_fullScreenButton->setFixedSize(34, 34);
+    m_fullScreenButton->setIconSize(QSize{21, 21});
+    m_fullScreenButton->setFixedSize(40, 40);
     m_fullScreenButton->setCursor(Qt::PointingHandCursor);
     m_fullScreenButton->setToolTip(QStringLiteral("全屏 / 退出全屏 (F11)"));
     m_fullScreenButton->setAutoRaise(true);
@@ -1275,31 +1282,24 @@ void FullScreenNowPlaying::buildUi()
     titleFont.setPixelSize(24);
     titleFont.setWeight(QFont::DemiBold);
 
-    QFont artistFont{font()};
-    artistFont.setPixelSize(15);
-
-    QFont albumFont{font()};
-    albumFont.setPixelSize(12);
+    QFont metaFont{font()};
+    metaFont.setPixelSize(14);
 
     m_title = new QLabel{this};
     m_title->setFont(titleFont);
     m_title->setAlignment(Qt::AlignHCenter);
     m_title->setStyleSheet(QStringLiteral("color: rgba(255,255,255,240);"));
 
-    m_artist = new QLabel{this};
-    m_artist->setFont(artistFont);
-    m_artist->setAlignment(Qt::AlignHCenter);
-    m_artist->setStyleSheet(QStringLiteral("color: rgba(255,255,255,168);"));
-
-    m_album = new QLabel{this};
-    m_album->setFont(albumFont);
-    m_album->setAlignment(Qt::AlignHCenter);
-    m_album->setStyleSheet(QStringLiteral("color: rgba(255,255,255,112);"));
+    // Artist and album share one line, so the heading takes two rows instead of three and the lyrics
+    // sit right below it instead of a screenful away.
+    m_meta = new QLabel{this};
+    m_meta->setFont(metaFont);
+    m_meta->setAlignment(Qt::AlignHCenter);
+    m_meta->setStyleSheet(QStringLiteral("color: rgba(255,255,255,172);"));
 
     right->addWidget(m_title, 0, Qt::AlignHCenter);
-    right->addWidget(m_artist, 0, Qt::AlignHCenter);
-    right->addWidget(m_album, 0, Qt::AlignHCenter);
-    right->addSpacing(26);
+    right->addWidget(m_meta, 0, Qt::AlignHCenter);
+    right->addSpacing(18);
 
     m_lyrics = new LyricScroller{this};
     QObject::connect(m_lyrics, &LyricScroller::seekRequested, this,
@@ -1423,13 +1423,25 @@ void FullScreenNowPlaying::buildUi()
     volumeBox->addWidget(m_volumeIcon);
     volumeBox->addWidget(m_volume);
 
+    // The output level rides beside the transport instead of out in the right corner, which belongs to
+    // the playlist entry. A spacer as wide as the level cluster on the left keeps the play button dead
+    // on the centre line of the window.
+    constexpr int VolumeClusterSpacing = 28;
+    const int volumeClusterWidth        = 36 + 6 + 110;
+
+    auto* centreRow = new QHBoxLayout;
+    centreRow->setContentsMargins(0, 0, 0, 0);
+    centreRow->setSpacing(VolumeClusterSpacing);
+    centreRow->addSpacing(volumeClusterWidth);
+    centreRow->addLayout(centre);
+    centreRow->addLayout(volumeBox);
+
     controls->addWidget(m_mode, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
-    controls->addLayout(centre, 0, 1, Qt::AlignVCenter);
-    controls->addLayout(volumeBox, 0, 2, Qt::AlignRight | Qt::AlignVCenter);
+    controls->addLayout(centreRow, 0, 1, Qt::AlignVCenter);
 
     bottomLayout->addLayout(controls);
 
-    root->addWidget(m_bottomBar, 0, Qt::AlignHCenter);
+    root->addWidget(m_bottomBar);
 
     // The list entry sits in the bottom right corner of the surface, floating above the layout so
     // it keeps a fixed margin instead of following the centred control bar.
@@ -1542,11 +1554,17 @@ void FullScreenNowPlaying::updateMetadataLabels()
     };
 
     elide(m_title, m_titleText);
-    elide(m_artist, m_artistText);
-    elide(m_album, m_albumText);
 
-    m_artist->setVisible(!m_artistText.isEmpty());
-    m_album->setVisible(!m_albumText.isEmpty());
+    // "Artist · Album", or whichever half of it the track actually carries.
+    QString meta;
+    if(!m_artistText.isEmpty()) {
+        meta = m_artistText;
+    }
+    if(!m_albumText.isEmpty() && m_albumText != m_titleText) {
+        meta += m_artistText.isEmpty() ? m_albumText : (QStringLiteral(" · ") + m_albumText);
+    }
+    elide(m_meta, meta);
+    m_meta->setVisible(!meta.isEmpty());
 }
 
 void FullScreenNowPlaying::updatePlayState()
@@ -1737,24 +1755,33 @@ void FullScreenNowPlaying::toggleMute()
 
 void FullScreenNowPlaying::buildTrackListPanel()
 {
-    // A sliding drawer along the right edge, in the style of the QQ Music maximised player.
+    // A floating card along the right edge rather than a black slab: it keeps a margin all round, so
+    // the page still shows behind it and the drawer reads as something laid on top of the surface.
     m_trackListPanel = new QWidget{this};
     m_trackListPanel->setObjectName(QStringLiteral("trackListPanel"));
     m_trackListPanel->setAttribute(Qt::WA_StyledBackground, true);
     m_trackListPanel->setStyleSheet(
-        QStringLiteral("QWidget#trackListPanel { background-color: rgba(18, 18, 21, 244);"
-                       " border-left: 1px solid rgba(255, 255, 255, 26); }"
-                       "QListWidget { background: transparent; border: none; outline: none; }"
-                       "QScrollBar:vertical { width: 8px; margin: 4px 2px 4px 0; background: transparent; }"
+        QStringLiteral("QWidget#trackListPanel { background-color: rgba(16, 17, 22, 224);"
+                       " border: 1px solid rgba(255, 255, 255, 30); border-radius: 20px; }"
+                       "QLabel { background: transparent; }"
+                       "QListWidget { background: transparent; border: none; outline: none;"
+                       " border-radius: 0 0 20px 20px; }"
+                       "QScrollBar:vertical { width: 8px; margin: 6px 4px 6px 0; background: transparent; }"
                        "QScrollBar::handle:vertical { min-height: 40px; border-radius: 4px;"
                        " background: rgba(255, 255, 255, 58); }"
                        "QScrollBar::handle:vertical:hover { background: rgba(255, 255, 255, 96); }"
                        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }"
                        "QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }"));
 
+    auto* panelShadow = new QGraphicsDropShadowEffect{m_trackListPanel};
+    panelShadow->setBlurRadius(28.0);
+    panelShadow->setOffset(-4.0, 6.0);
+    panelShadow->setColor(QColor{0, 0, 0, 130});
+    m_trackListPanel->setGraphicsEffect(panelShadow);
+
     auto* layout = new QVBoxLayout{m_trackListPanel};
-    layout->setContentsMargins(18, 16, 14, 16);
-    layout->setSpacing(12);
+    layout->setContentsMargins(20, 18, 16, 18);
+    layout->setSpacing(14);
 
     auto* header = new QHBoxLayout;
     header->setContentsMargins(0, 0, 0, 0);
@@ -1891,14 +1918,16 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
         refreshTrackList();
     }
 
-    m_trackListWidth = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
-    m_trackListPanel->setFixedSize(m_trackListWidth, height());
+    const int panelWidth = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
+    const int panelHeight = std::max(240, height() - (TrackPanelInset * 2));
+    m_trackListWidth = panelWidth;
+    m_trackListPanel->setFixedSize(panelWidth, panelHeight);
     m_trackListPanel->raise();
 
     if(open) {
         m_trackListPanel->show();
 
-        for(int row = 0; row < m_trackListView->count(); ++row) {
+        for(int row{0}; row < m_trackListView->count(); ++row) {
             if(m_trackListView->item(row)->data(TrackRowDelegate::PlayingRole).toBool()) {
                 m_trackListView->scrollToItem(m_trackListView->item(row), QAbstractItemView::PositionAtCenter);
                 break;
@@ -1906,14 +1935,20 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
         }
     }
 
-    const int targetX = open ? width() - m_trackListWidth : width();
+    const int openX    = width() - panelWidth - TrackPanelInset;
+    const int targetX  = open ? openX : width();
+    const int panelY   = TrackPanelInset;
 
     m_trackListOpen = open;
+
+    // The floating entry hides while the drawer is out: it sits where the drawer lands, and a button
+    // half swallowed by the drawer looks like a mistake.
+    m_trackListButton->setVisible(!open);
     m_trackListButton->setToolTip(open ? QStringLiteral("收起音乐列表 (L)") : QStringLiteral("音乐列表 (L)"));
 
     m_trackListAnimation->stop();
-    m_trackListAnimation->setStartValue(QPoint{m_trackListPanel->x(), 0});
-    m_trackListAnimation->setEndValue(QPoint{targetX, 0});
+    m_trackListAnimation->setStartValue(QPoint{m_trackListPanel->x(), panelY});
+    m_trackListAnimation->setEndValue(QPoint{targetX, panelY});
     m_trackListAnimation->start();
 }
 
@@ -1935,18 +1970,22 @@ void FullScreenNowPlaying::layoutTrackListButton()
 }
 
 void FullScreenNowPlaying::layoutTrackListPanel()
-{    if(!m_trackListPanel || !m_trackListPanel->isVisible()) {
+{
+    if(!m_trackListPanel || !m_trackListPanel->isVisible()) {
         return;
     }
+
+    const int panelWidth  = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
+    const int panelHeight = std::max(240, height() - (TrackPanelInset * 2));
 
     if(m_trackListAnimation && m_trackListAnimation->state() == QAbstractAnimation::Running) {
-        m_trackListPanel->setFixedHeight(height());
+        m_trackListPanel->setFixedHeight(panelHeight);
         return;
     }
 
-    m_trackListWidth = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
-    m_trackListPanel->setFixedSize(m_trackListWidth, height());
-    m_trackListPanel->move(m_trackListOpen ? width() - m_trackListWidth : width(), 0);
+    m_trackListWidth = panelWidth;
+    m_trackListPanel->setFixedSize(panelWidth, panelHeight);
+    m_trackListPanel->move(m_trackListOpen ? width() - panelWidth - TrackPanelInset : width(), TrackPanelInset);
 }
 
 void FullScreenNowPlaying::playTrackAt(int row)
@@ -2048,7 +2087,9 @@ void FullScreenNowPlaying::resizeEvent(QResizeEvent* event)
 
     updateMetadataLabels();
 
-    const int barWidth = std::clamp(width() - 160, 520, BottomBarMaxWidth);
+    // The transport strip shares the same left and right edges as the two columns above it, so the
+    // seek bar and the mode / volume ends land on the same grid instead of floating in the middle.
+    const int barWidth = std::max(520, width() - 76);
     if(m_bottomBar->width() != barWidth) {
         m_bottomBar->setFixedWidth(barWidth);
     }

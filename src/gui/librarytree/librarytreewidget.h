@@ -102,7 +102,8 @@ public:
 
     struct ConfigData
     {
-        int doubleClickAction{0};
+        // TrackAction::Play - double clicking a song starts playback of the group it sits in.
+        int doubleClickAction{5};
         int middleClickAction{0};
         bool sendPlayback{true};
         bool playlistEnabled{false};

@@ -187,8 +187,7 @@ private:
     LyricScroller* m_lyrics;
 
     QLabel* m_title;
-    QLabel* m_artist;
-    QLabel* m_album;
+    QLabel* m_meta;
     QLabel* m_elapsed;
     QLabel* m_total;
 
