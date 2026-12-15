@@ -24,13 +24,12 @@
 #include <gui/guisettings.h>
 #include <gui/guiutils.h>
 #include <gui/iconloader.h>
+#include <gui/widgets/playbackmodemenu.h>
 #include <gui/widgets/toolbutton.h>
 #include <utils/actions/actionmanager.h>
 #include <utils/settings/settingsmanager.h>
 #include <utils/utils.h>
 
-#include <QAction>
-#include <QActionGroup>
 #include <QBoxLayout>
 #include <QContextMenuEvent>
 #include <QHBoxLayout>
@@ -45,8 +44,8 @@ PlaylistControl::PlaylistControl(PlayerController* playerController, SettingsMan
     : FyWidget{parent}
     , m_playerController{playerController}
     , m_layout{new QHBoxLayout(this)}
-    , m_repeat{new ToolButton(settings, this)}
-    , m_shuffle{new ToolButton(settings, this)}
+    , m_mode{new ToolButton(settings, this)}
+    , m_modeMenu{nullptr}
     , m_orientation{Qt::Horizontal}
     , m_autoOrientation{true}
 
@@ -54,23 +53,11 @@ PlaylistControl::PlaylistControl(PlayerController* playerController, SettingsMan
     m_layout->setContentsMargins({});
     m_layout->setSpacing(0);
 
-    m_layout->addWidget(m_repeat);
-    m_layout->addWidget(m_shuffle);
-
-    m_repeat->setPopupMode(QToolButton::InstantPopup);
-    m_shuffle->setPopupMode(QToolButton::InstantPopup);
-
-    auto* repeatAction = new QAction(this);
-    repeatAction->setToolTip(tr("Repeat"));
-    m_repeat->setDefaultAction(repeatAction);
-
-    auto* shuffleAction = new QAction(this);
-    shuffleAction->setToolTip(tr("Shuffle"));
-    m_shuffle->setDefaultAction(shuffleAction);
+    m_layout->addWidget(m_mode);
 
     setMode(playerController->playMode());
 
-    setupMenus();
+    QObject::connect(m_mode, &ToolButton::clicked, this, &PlaylistControl::showModeMenu);
 
     QObject::connect(playerController, &PlayerController::playModeChanged, this, &PlaylistControl::setMode);
 
@@ -158,144 +145,34 @@ void PlaylistControl::updateOrientation()
     updateOrientationConstraints(m_autoOrientation, m_layout->minimumSize());
 }
 
-void PlaylistControl::setupMenus()
+void PlaylistControl::showModeMenu()
 {
-    auto* repeatMenu = new QMenu(this);
+    if(!m_modeMenu) {
+        m_modeMenu = new PlaybackModeMenu{this};
+        QObject::connect(m_modeMenu, &PlaybackModeMenu::modeSelected, this,
+                         [this](Playlist::PlayModes mode) { m_playerController->setPlayMode(mode); });
+    }
 
-    auto* repeatGroup = new QActionGroup(repeatMenu);
-
-    auto* defaultAction  = new QAction(tr("Default"), repeatGroup);
-    auto* repeatPlaylist = new QAction(tr("Repeat playlist"), repeatGroup);
-    auto* repeatAlbum    = new QAction(tr("Repeat album"), repeatGroup);
-    auto* repeatTrack    = new QAction(tr("Repeat track"), repeatGroup);
-
-    defaultAction->setCheckable(true);
-    repeatPlaylist->setCheckable(true);
-    repeatAlbum->setCheckable(true);
-    repeatTrack->setCheckable(true);
-
-    const auto setRepeatMode = [this](Playlist::PlayModes newMode) {
-        const auto pMode = m_playerController->playMode();
-        m_playerController->setPlayMode(
-            (pMode & ~(Playlist::RepeatTrack | Playlist::RepeatAlbum | Playlist::RepeatPlaylist)) | newMode);
-    };
-
-    QObject::connect(defaultAction, &QAction::triggered, this, [setRepeatMode]() { setRepeatMode(Playlist::Default); });
-    QObject::connect(repeatAlbum, &QAction::triggered, this,
-                     [setRepeatMode]() { setRepeatMode(Playlist::RepeatAlbum); });
-    QObject::connect(repeatPlaylist, &QAction::triggered, this,
-                     [setRepeatMode]() { setRepeatMode(Playlist::RepeatPlaylist); });
-    QObject::connect(repeatTrack, &QAction::triggered, this,
-                     [setRepeatMode]() { setRepeatMode(Playlist::RepeatTrack); });
-
-    repeatMenu->addAction(defaultAction);
-    repeatMenu->addAction(repeatPlaylist);
-    repeatMenu->addAction(repeatAlbum);
-    repeatMenu->addAction(repeatTrack);
-
-    m_repeat->setMenu(repeatMenu);
-
-    auto* shuffleMenu = new QMenu(this);
-
-    auto* shuffleGroup = new QActionGroup(shuffleMenu);
-
-    auto* offAction     = new QAction(tr("Shuffle off"), shuffleGroup);
-    auto* shuffleTracks = new QAction(tr("Shuffle tracks"), shuffleGroup);
-    auto* shuffleAlbums = new QAction(tr("Shuffle albums"), shuffleGroup);
-    auto* random        = new QAction(tr("Random"), shuffleGroup);
-
-    offAction->setCheckable(true);
-    shuffleTracks->setCheckable(true);
-    shuffleAlbums->setCheckable(true);
-    random->setCheckable(true);
-
-    const auto clearShuffleMode = [this]() {
-        const auto pMode = m_playerController->playMode();
-        m_playerController->setPlayMode(pMode
-                                        & ~(Playlist::ShuffleTracks | Playlist::ShuffleAlbums | Playlist::Random));
-    };
-    const auto setShuffleMode = [this](Playlist::PlayModes newMode) {
-        const auto pMode = m_playerController->playMode();
-        m_playerController->setPlayMode(
-            (pMode & ~(Playlist::ShuffleTracks | Playlist::ShuffleAlbums | Playlist::Random)) | newMode);
-    };
-
-    QObject::connect(offAction, &QAction::triggered, this, [clearShuffleMode]() { clearShuffleMode(); });
-    QObject::connect(shuffleTracks, &QAction::triggered, this,
-                     [setShuffleMode]() { setShuffleMode(Playlist::ShuffleTracks); });
-    QObject::connect(shuffleAlbums, &QAction::triggered, this,
-                     [setShuffleMode]() { setShuffleMode(Playlist::ShuffleAlbums); });
-    QObject::connect(random, &QAction::triggered, this, [setShuffleMode]() { setShuffleMode(Playlist::Random); });
-
-    shuffleMenu->addAction(offAction);
-    shuffleMenu->addAction(shuffleTracks);
-    shuffleMenu->addAction(shuffleAlbums);
-    shuffleMenu->addAction(random);
-
-    m_shuffle->setMenu(shuffleMenu);
-
-    const auto updateActions = [repeatPlaylist, repeatAlbum, repeatTrack, defaultAction, shuffleTracks, shuffleAlbums,
-                                random, offAction, this]() {
-        auto playMode = m_playerController->playMode();
-
-        if(playMode & Playlist::RepeatPlaylist) {
-            repeatPlaylist->setChecked(true);
-        }
-        else if(playMode & Playlist::RepeatAlbum) {
-            repeatAlbum->setChecked(true);
-        }
-        else if(playMode & Playlist::RepeatTrack) {
-            repeatTrack->setChecked(true);
-        }
-        else {
-            defaultAction->setChecked(true);
-        }
-
-        if(playMode & Playlist::ShuffleTracks) {
-            shuffleTracks->setChecked(true);
-        }
-        else if(playMode & Playlist::ShuffleAlbums) {
-            shuffleAlbums->setChecked(true);
-        }
-        else if(playMode & Playlist::Random) {
-            random->setChecked(true);
-        }
-        else {
-            offAction->setChecked(true);
-        }
-    };
-
-    updateActions();
-
-    QObject::connect(m_playerController, &PlayerController::playModeChanged, this, updateActions);
+    m_modeMenu->setPlayMode(m_playerController->playMode());
+    m_modeMenu->showAbove(m_mode);
 }
 
 void PlaylistControl::setMode(Playlist::PlayModes mode) const
 {
-    if(mode & (Playlist::RepeatPlaylist | Playlist::RepeatAlbum)) {
-        m_repeat->setIcon(Utils::changePixmapColour(
-            Gui::iconFromTheme(Constants::Icons::Repeat, palette()).pixmap({128, 128}), iconColour()));
+    m_mode->setIcon(PlaybackModeMenu::modeIcon(mode, palette()));
+
+    if(mode & Playlist::RepeatTrack) {
+        m_mode->setToolTip(tr("Repeat track"));
     }
-    else if(mode & Playlist::RepeatTrack) {
-        m_repeat->setIcon(Utils::changePixmapColour(
-            Gui::iconFromTheme(Constants::Icons::RepeatTrack, palette()).pixmap({128, 128}), iconColour()));
+    else if(mode & (Playlist::RepeatPlaylist | Playlist::RepeatAlbum)) {
+        m_mode->setToolTip(tr("Repeat playlist"));
+    }
+    else if(mode & (Playlist::ShuffleTracks | Playlist::ShuffleAlbums | Playlist::Random)) {
+        m_mode->setToolTip(tr("Shuffle tracks"));
     }
     else {
-        m_repeat->setIcon(Gui::iconFromTheme(Constants::Icons::Repeat, palette()));
+        m_mode->setToolTip(tr("Play in order"));
     }
-
-    if(mode & (Playlist::ShuffleTracks | Playlist::ShuffleAlbums | Playlist::Random)) {
-        m_shuffle->setIcon(Utils::changePixmapColour(
-            Gui::iconFromTheme(Constants::Icons::Shuffle, palette()).pixmap({128, 128}), iconColour()));
-    }
-    else {
-        m_shuffle->setIcon(Gui::iconFromTheme(Constants::Icons::Shuffle, palette()));
-    }
-}
-
-QColor PlaylistControl::iconColour() const
-{
-    return palette().color(QPalette::Active, QPalette::Highlight);
 }
 } // namespace Fooyin
 

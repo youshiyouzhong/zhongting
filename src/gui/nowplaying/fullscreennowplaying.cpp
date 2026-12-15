@@ -31,6 +31,7 @@
 #include <gui/coverprovider.h>
 #include <gui/guiconstants.h>
 #include <gui/iconloader.h>
+#include <gui/widgets/playbackmodemenu.h>
 #include <gui/widgets/slider.h>
 #include <utils/settings/settingsmanager.h>
 
@@ -1267,6 +1268,7 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_playPause{nullptr}
     , m_next{nullptr}
     , m_mode{nullptr}
+    , m_modeMenu{nullptr}
     , m_volumeIcon{nullptr}
     , m_bottomBar{nullptr}
     , m_seeking{false}
@@ -1447,7 +1449,15 @@ void FullScreenNowPlaying::buildUi()
     m_mode->setIconSize(QSize{20, 20});
     m_mode->setFixedSize(40, 40);
     m_mode->setCursor(Qt::PointingHandCursor);
-    QObject::connect(m_mode, &QToolButton::clicked, this, &FullScreenNowPlaying::cyclePlayMode);
+    QObject::connect(m_mode, &QToolButton::clicked, this, [this] {
+        if(!m_modeMenu) {
+            m_modeMenu = new PlaybackModeMenu{this};
+            QObject::connect(m_modeMenu, &PlaybackModeMenu::modeSelected, this,
+                             [this](Playlist::PlayModes mode) { m_playerController->setPlayMode(mode); });
+        }
+        m_modeMenu->setPlayMode(m_playerController->playMode());
+        m_modeMenu->showAbove(m_mode);
+    });
 
     m_prev = new QToolButton{this};
     m_prev->setIcon(themedIcon(Constants::Icons::Prev));
@@ -1789,20 +1799,29 @@ void FullScreenNowPlaying::updatePlayMode()
 {
     const Playlist::PlayModes mode = m_playerController->playMode();
 
-    const char* iconName{Constants::Icons::Repeat};
     QString tooltip = QStringLiteral("顺序播放");
 
     if(mode.testFlag(Playlist::RepeatTrack)) {
-        iconName = Constants::Icons::RepeatTrack;
-        tooltip  = QStringLiteral("单曲循环");
+        tooltip = QStringLiteral("单曲循环");
     }
-    else if(mode.testFlag(Playlist::ShuffleTracks) || mode.testFlag(Playlist::Random)) {
-        iconName = Constants::Icons::Shuffle;
-        tooltip  = QStringLiteral("随机播放");
+    else if(mode.testFlag(Playlist::RepeatPlaylist) || mode.testFlag(Playlist::RepeatAlbum)) {
+        tooltip = QStringLiteral("列表循环");
+    }
+    else if(mode.testFlag(Playlist::ShuffleTracks) || mode.testFlag(Playlist::ShuffleAlbums)
+            || mode.testFlag(Playlist::Random)) {
+        tooltip = QStringLiteral("随机播放");
     }
 
-    m_mode->setIcon(themedIcon(iconName));
+    // The glyph is drawn rather than themed, so it can show all four modes in one set of shapes.
+    QPalette inkPalette = palette();
+    inkPalette.setColor(QPalette::WindowText, pageColours().text);
+
+    m_mode->setIcon(PlaybackModeMenu::modeIcon(mode, inkPalette));
     m_mode->setToolTip(tooltip);
+
+    if(m_modeMenu) {
+        m_modeMenu->setPlayMode(mode);
+    }
 }
 
 void FullScreenNowPlaying::outputVolumeChanged(double volume)
@@ -1919,21 +1938,6 @@ void FullScreenNowPlaying::refreshBackground()
 void FullScreenNowPlaying::seekTo(int ms)
 {
     m_playerController->seek(static_cast<uint64_t>(std::max(0, ms)));
-}
-
-void FullScreenNowPlaying::cyclePlayMode()
-{
-    const Playlist::PlayModes mode = m_playerController->playMode();
-
-    if(mode.testFlag(Playlist::RepeatTrack)) {
-        m_playerController->setPlayMode(Playlist::Default);
-    }
-    else if(mode.testFlag(Playlist::ShuffleTracks) || mode.testFlag(Playlist::Random)) {
-        m_playerController->setPlayMode(Playlist::RepeatTrack);
-    }
-    else {
-        m_playerController->setPlayMode(Playlist::ShuffleTracks);
-    }
 }
 
 void FullScreenNowPlaying::toggleWindowMode()

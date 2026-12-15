@@ -26,6 +26,7 @@ class QHBoxLayout;
 class QResizeEvent;
 
 namespace Fooyin {
+class PlaybackModeMenu;
 class PlayerController;
 class SettingsManager;
 class ToolButton;
@@ -51,15 +52,14 @@ protected:
 
 private:
     void updateOrientation();
-    void setupMenus();
+    void showModeMenu();
     void setMode(Playlist::PlayModes mode) const;
-    [[nodiscard]] QColor iconColour() const;
 
     PlayerController* m_playerController;
 
     QHBoxLayout* m_layout;
-    ToolButton* m_repeat;
-    ToolButton* m_shuffle;
+    ToolButton* m_mode;
+    PlaybackModeMenu* m_modeMenu;
 
     Qt::Orientation m_orientation;
     bool m_autoOrientation;

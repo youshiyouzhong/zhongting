@@ -39,6 +39,7 @@ class QVariantAnimation;
 namespace Fooyin {
 class CoverProvider;
 class MusicLibrary;
+class PlaybackModeMenu;
 class Playlist;
 class PlayerController;
 class PlaylistHandler;
@@ -151,7 +152,6 @@ private:
     void refreshBackground();
 
     void seekTo(int ms);
-    void cyclePlayMode();
     void toggleWindowMode();
     void exitNowPlaying();
     void changeVolume(int delta);
@@ -218,6 +218,7 @@ private:
     QToolButton* m_playPause;
     QToolButton* m_next;
     QToolButton* m_mode;
+    PlaybackModeMenu* m_modeMenu;
     QToolButton* m_volumeIcon;
     QWidget* m_bottomBar;
 

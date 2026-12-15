@@ -82,6 +82,7 @@ set(SOURCES
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/multicolumncombobox.h
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/multilinedelegate.h
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/overlaywidget.h
+    ${CMAKE_SOURCE_DIR}/include/gui/widgets/playbackmodemenu.h
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/popuplineedit.h
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/scriptlineedit.h
     ${CMAKE_SOURCE_DIR}/include/gui/widgets/seekcontainer.h
@@ -887,6 +888,7 @@ set(SOURCES
     widgets/overlaywidget.cpp
     widgets/pixmapfadecontroller.cpp
     widgets/pixmapfadecontroller.h
+    widgets/playbackmodemenu.cpp
     widgets/popuplineedit.cpp
     widgets/scriptlineedit.cpp
     widgets/seekcontainer.cpp
