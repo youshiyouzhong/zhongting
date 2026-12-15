@@ -198,7 +198,7 @@ void InhibitorDbus::startInhibitSleep(InhibitionType type)
             break;
         case Interface::GnomeSessionManager: {
             static constexpr auto XWindowId = 0U;
-            args                            = {"org.fooyin.fooyin"_L1, XWindowId, tr("fooyin is running"), flags};
+            args                            = {"org.zhongting.zhongting"_L1, XWindowId, tr("zhongting is running"), flags};
             break;
         }
         case Interface::FreedesktopPower:

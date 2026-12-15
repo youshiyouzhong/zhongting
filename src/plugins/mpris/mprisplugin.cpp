@@ -49,7 +49,7 @@ Q_LOGGING_CATEGORY(MPRIS, "fy.mpris")
 using namespace Qt::StringLiterals;
 
 constexpr auto MprisObjectPath = "/org/mpris/MediaPlayer2"_L1;
-constexpr auto ServiceName     = "org.mpris.MediaPlayer2.fooyin"_L1;
+constexpr auto ServiceName     = "org.mpris.MediaPlayer2.zhongting"_L1;
 constexpr auto PlayerEntity    = "org.mpris.MediaPlayer2.Player"_L1;
 constexpr auto DbusPath        = "org.freedesktop.DBus.Properties"_L1;
 constexpr auto NoTrackPath     = "/org/mpris/MediaPlayer2/TrackList/NoTrack"_L1;

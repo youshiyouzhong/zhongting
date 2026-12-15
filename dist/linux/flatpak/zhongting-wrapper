@@ -30,4 +30,4 @@ for i in {0..9}; do
     fi
 done
 
-exec fooyin "$@"
+exec zhongting "$@"

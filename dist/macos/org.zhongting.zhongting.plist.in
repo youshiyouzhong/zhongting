@@ -6,7 +6,7 @@
     <string>@ZHONGTING_EXECUTABLE_NAME@</string>
 
     <key>CFBundleIdentifier</key>
-    <string>org.fooyin.fooyin</string>
+    <string>org.zhongting.zhongting</string>
 
     <key>CFBundleName</key>
     <string>@ZHONGTING_DISPLAY_NAME@</string>
@@ -82,7 +82,7 @@
     <array>
         <dict>
             <key>UTTypeIdentifier</key>
-            <string>org.fooyin.audio</string>
+            <string>org.zhongting.audio</string>
             <key>UTTypeDescription</key>
             <string>Audio File</string>
             <key>UTTypeConformsTo</key>

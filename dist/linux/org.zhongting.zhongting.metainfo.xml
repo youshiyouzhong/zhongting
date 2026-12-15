@@ -1,69 +1,55 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Copyright 2022-2026 Luke Taylor -->
 <component type="desktop-application">
-    <id>org.fooyin.fooyin</id>
-    <launchable type="desktop-id">org.fooyin.fooyin.desktop</launchable>
+    <id>org.zhongting.zhongting</id>
+    <launchable type="desktop-id">org.zhongting.zhongting.desktop</launchable>
     <metadata_license>CC0-1.0</metadata_license>
     <project_license>GPL-3.0-or-later</project_license>
-    <name>fooyin</name>
-    <summary>Play your music your way</summary>
-    <developer id="org.fooyin.luketaylor">
-        <name>Luke Taylor</name>
+    <name>终听</name>
+    <name xml:lang="zh_CN">终听</name>
+    <summary>一个中听的桌面音乐播放器</summary>
+    <summary xml:lang="zh_CN">一个中听的桌面音乐播放器</summary>
+    <developer id="com.youshiyouzhong">
+        <name>终听</name>
     </developer>
     <branding>
-        <color type="primary" scheme_preference="light">#555b61</color>
-        <color type="primary" scheme_preference="dark">#464c51</color>
+        <color type="primary" scheme_preference="light">#00b96b</color>
+        <color type="primary" scheme_preference="dark">#00b96b</color>
     </branding>
     <description>
         <p>
-            fooyin is a music player built around customisation. Arrange its interface from a blank
-            canvas, start with a preset layout, and tailor its widgets and shortcuts to suit you.
+            终听（Zhongting）是基于 fooyin 的中文社区改版音乐播放器，界面完全可自定义：可以从空白画布
+            自由排布，也可以套用预设布局，再按自己的习惯调整组件与快捷键。
         </p>
         <p>
-            Browse and filter your library, edit tags and artwork, and organise tracks into playlists
-            or autoplaylists. Play local music, archives, Audio CDs, and internet radio with gapless
-            playback. Shape the sound with ReplayGain, fading, and DSP chains, or convert audio
-            between formats.
+            管理并播放本地音乐收藏，浏览和筛选曲库、编辑标签与封面、把曲目整理成播放列表或自动列表，
+            支持无损与原盘抓轨、无缝播放以及网络电台。
         </p>
         <p>
-            Extend the player with plugins providing additional audio formats, widgets, visualisations,
-            and scrobbling services. FooScript enables advanced display formatting, library
-            queries, autoplaylists, and custom widget behaviour.
+            提供唱片机式的全屏播放页：黑胶封面、滚动歌词与播放模式切换，并在主窗口与最大化播放之间
+            平滑过渡，可收进系统托盘继续播放。
         </p>
     </description>
     <provides>
-        <binary>fooyin</binary>
+        <binary>zhongting</binary>
     </provides>
     <content_rating type="oars-1.1" />
-    <url type="homepage">https://fooyin.org</url>
-    <url type="bugtracker">https://github.com/fooyin/fooyin/issues</url>
-    <url type="vcs-browser">https://github.com/fooyin/fooyin</url>
-    <url type="donation">https://fooyin.org/donate</url>
+    <url type="homepage">https://youshiyouzhong.com/zhongting/</url>
+    <url type="bugtracker">https://github.com/youshiyouzhong/zhongting/issues</url>
+    <url type="vcs-browser">https://github.com/youshiyouzhong/zhongting</url>
     <screenshots>
         <screenshot type="default">
-            <image>https://fooyin.org/assets/images/simple.webp</image>
-            <caption>Library and playlist in the Simple layout</caption>
+            <image>https://youshiyouzhong.com/zhongting/images/player.jpg</image>
+            <caption>全屏播放页：黑胶封面与滚动歌词</caption>
         </screenshot>
         <screenshot>
-            <image>https://fooyin.org/assets/images/gallery.webp</image>
-            <caption>Browse albums with artwork in the Gallery layout</caption>
-        </screenshot>
-        <screenshot>
-            <image>https://fooyin.org/assets/images/radio.webp</image>
-            <caption>Discover and play internet radio stations</caption>
-        </screenshot>
-        <screenshot>
-            <image>https://fooyin.org/assets/images/browser.webp</image>
-            <caption>Browse music folders alongside large artwork</caption>
-        </screenshot>
-        <screenshot>
-            <image>https://fooyin.org/assets/images/obsidian.webp</image>
-            <caption>Explore albums and tracks in the Obsidian layout</caption>
+            <image>https://youshiyouzhong.com/zhongting/images/main.jpg</image>
+            <caption>主窗口：曲库、播放列表与传输栏</caption>
         </screenshot>
     </screenshots>
     <releases>
         <release version="0.16.2" date="2026-12-14">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.16.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.16.2</url>
             <description>
                 <p>Adds per-playlist playback progress, configurable destinations and actions for opened files,
                     and an optional Replace Queue action.</p>
@@ -74,7 +60,7 @@
             </description>
         </release>
         <release version="0.16.1" date="2026-12-12">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.16.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.16.1</url>
             <description>
                 <p>Adds configurable WASAPI buffer length and Push mode, and a configurable Directory Browser
                     startup directory.</p>
@@ -84,7 +70,7 @@
             </description>
         </release>
         <release version="0.16.0" date="2026-12-08">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.16.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.16.0</url>
             <description>
                 <p>Introduces a custom fooyin style and theme editor, artwork-derived colours,
                     and spinning CD and vinyl cover styles.</p>
@@ -96,7 +82,7 @@
             </description>
         </release>
         <release version="0.15.1" date="2026-11-10">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.15.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.15.1</url>
             <description>
                 <p>Adds configurable hover and selection frame highlighting for artwork and expands move target areas during
                     layout editing.</p>
@@ -106,7 +92,7 @@
             </description>
         </release>
         <release version="0.15.0" date="2026-11-08">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.15.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.15.0</url>
             <description>
                 <p>Adds inline track expansion and cover flow to Library Filter, per-track automatic playback
                     and crossfading preferences, named widget presets, and shared widget backgrounds.</p>
@@ -117,7 +103,7 @@
             </description>
         </release>
         <release version="0.14.1" date="2026-10-23">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.14.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.14.1</url>
             <description>
                 <p>Adds configurable column header fonts and Volume Control step sizes.</p>
                 <p>Plugin installation now supports loose-file upgrades, shows pending installations,
@@ -127,7 +113,7 @@
             </description>
         </release>
         <release version="0.14.0" date="2026-10-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.14.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.14.0</url>
             <description>
                 <p>Adds native FLAC, MPEG, Opus, and Vorbis decoders, DTS-FLAC and TTA playback,
                     JACK output, A–B repeat, and a visual autoplaylist rule editor.</p>
@@ -139,7 +125,7 @@
             </description>
         </release>
         <release version="0.13.1" date="2026-09-24">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.13.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.13.1</url>
             <description>
                 <p>Adds per-widget preferred track options for Artwork, Selection Info, and WaveBar widgets.</p>
                 <p>DSP widgets can now add missing DSPs, the Equaliser is always available from the View menu,
@@ -149,7 +135,7 @@
             </description>
         </release>
         <release version="0.13.0" date="2026-09-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.13.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.13.0</url>
             <description>
                 <p>Adds Audio CD playback and ripping, file integrity and AccurateRip verification,
                     MusicBrainz metadata lookup, global shortcuts, saved library filters, Run Services,
@@ -160,7 +146,7 @@
             </description>
         </release>
         <release version="0.12.6" date="2026-08-23">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.6</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.6</url>
             <description>
                 <p>Adds configurable rounded artwork, a ReplayGain Mode Selector widget,
                     regular expression scripting functions, and improved Radio Browser icon loading.</p>
@@ -172,7 +158,7 @@
             </description>
         </release>
         <release version="0.12.5" date="2026-08-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.5</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.5</url>
             <description>
                 <p>Adds configurable Directory Browser columns and sorting, embeddable Equaliser widget,
                     new built-in Waveform layout, FileOps preset shortcuts, and support for updating installed plugins.</p>
@@ -183,7 +169,7 @@
             </description>
         </release>
         <release version="0.12.4" date="2026-08-12">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.4</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.4</url>
             <description>
                 <p>Adds configurable playlist double-click actions, optional immediate playback for queue actions,
                     and improved fullscreen handling for standalone projectM visualisers.</p>
@@ -192,7 +178,7 @@
             </description>
         </release>
         <release version="0.12.3" date="2026-08-11">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.3</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.3</url>
             <description>
                 <p>Adds a built-in Gallery layout, configurable artwork captions,
                     and support for reading and writing playcounts with custom tags.</p>
@@ -203,7 +189,7 @@
             </description>
         </release>
         <release version="0.12.2" date="2026-08-07">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.2</url>
             <description>
                 <p>Adds playlist locking, theme import and export, standalone visualisation windows,
                     and a WASAPI output plugin for Windows.</p>
@@ -214,7 +200,7 @@
             </description>
         </release>
         <release version="0.12.1" date="2026-07-31">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.1</url>
             <description>
                 <p>Adds per-widget splitter locking, configurable playlist tabs, and timed metadata for HLS streams.
                     Audio conversion presets and configuration dialogs are also improved.</p>
@@ -223,7 +209,7 @@
             </description>
         </release>
         <release version="0.12.0" date="2026-07-27">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.12.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.12.0</url>
             <description>
                 <p>Introduces audio conversion with reusable presets and adds PulseAudio output support.</p>
                 <p>New spectrogram, oscilloscope, and projectM plugins greatly expand the available visualisations.
@@ -233,14 +219,14 @@
             </description>
         </release>
         <release version="0.11.1" date="2026-06-22">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.11.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.11.1</url>
             <description>
                 <p>Adds a DSP chain selector widget, sorts DSP presets, reorganises the layout editing menu,
                     and fixes legacy layouts overriding saved configuration.</p>
             </description>
         </release>
         <release version="0.11.0" date="2026-06-22">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.11.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.11.0</url>
             <description>
                 <p>Introduces remote stream playback and internet radio discovery through the new Radio Browser.</p>
                 <p>A new spectrum visualiser and sleep inhibitor arrive alongside major layout controls,
@@ -250,7 +236,7 @@
             </description>
         </release>
         <release version="0.10.8" date="2026-05-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.8</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.8</url>
             <description>
                 <p>Adds Now Playing output, playlist backgrounds, custom placeholder artwork,
                     and improved TAK and ID3 tag support.</p>
@@ -259,7 +245,7 @@
             </description>
         </release>
         <release version="0.10.7" date="2026-05-15">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.7</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.7</url>
             <description>
                 <p>Introduces a Quick Tagger plugin and adds track selection to the queue viewer,
                     broader playlist actions, and new waveform display controls.</p>
@@ -268,7 +254,7 @@
             </description>
         </release>
         <release version="0.10.6" date="2026-05-11">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.6</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.6</url>
             <description>
                 <p>Adds a Tag Editor layout widget, configurable rating tags, and support for multi-chapter files.</p>
                 <p>New metadata, date, and time functions expand FooScript,
@@ -278,7 +264,7 @@
             </description>
         </release>
         <release version="0.10.5" date="2026-05-04">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.5</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.5</url>
             <description>
                 <p>Adds Directory Browser search, wildcard artwork paths, configurable browser actions,
                     and richer Library Tree summaries.</p>
@@ -287,7 +273,7 @@
             </description>
         </release>
         <release version="0.10.4" date="2026-05-02">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.4</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.4</url>
             <description>
                 <p>Introduces the Playlist Manager, inline metadata editing, a standalone playback queue,
                     configurable context menus, and automatic tag filling.</p>
@@ -298,7 +284,7 @@
             </description>
         </release>
         <release version="0.10.3" date="2026-04-02">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.3</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.3</url>
             <description>
                 <p>Adds playback controls to desktop notifications
                     and an option for tab stacks to restore their last selected tab.</p>
@@ -307,7 +293,7 @@
             </description>
         </release>
         <release version="0.10.2" date="2026-03-30">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.2</url>
             <description>
                 <p>Adds per-device output profiles, track-change notifications,
                     and an action for deleting tracks.</p>
@@ -317,13 +303,13 @@
             </description>
         </release>
         <release version="0.10.1" date="2026-03-27">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.1</url>
             <description>
                 <p>Fixes an equaliser build failure on Fedora.</p>
             </description>
         </release>
         <release version="0.10.0" date="2026-03-27">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.10.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.10.0</url>
             <description>
                 <p>Introduces DSP chains with a built-in effect suite and equaliser,
                     plus configurable fading and crossfading for seeking and track changes.</p>
@@ -334,7 +320,7 @@
             </description>
         </release>
         <release version="0.9.2" date="2025-09-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.9.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.9.2</url>
             <description>
                 <p>Adds file timestamp preservation, FileOps presets, custom scrobbling services,
                     and more tools for editing and synchronising lyrics.</p>
@@ -343,14 +329,14 @@
             </description>
         </release>
         <release version="0.9.1" date="2025-08-17">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.9.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.9.1</url>
             <description>
                 <p>Fixes silent playback, archive playback and waveform seeking crashes,
                     and several Directory Browser, scrobbler, seekbar, and status bar issues.</p>
             </description>
         </release>
         <release version="0.9.0" date="2025-08-17">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.9.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.9.0</url>
             <description>
                 <p>Introduces artwork downloading and editing, lyrics search and editing,
                     and automatically updating playlists.</p>
@@ -360,14 +346,14 @@
             </description>
         </release>
         <release version="0.8.1" date="2024-10-15">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.8.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.8.1</url>
             <description>
                 <p>Improves progress reporting for library scans and waveform generation,
                     adds a ReplayGain removal dialog, and fixes WavPack playback and scanner completion.</p>
             </description>
         </release>
         <release version="0.8.0" date="2024-10-14">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.8.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.8.0</url>
             <description>
                 <p>Introduces ReplayGain scanning, quick library search with query syntax, and a VU and peak meter.</p>
                 <p>DSD playback and artwork in the Library Tree expand format and browsing support,
@@ -377,13 +363,13 @@
             </description>
         </release>
         <release version="0.7.3" date="2024-09-28">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.7.3</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.7.3</url>
             <description>
                 <p>Adds vgm7z decoding and fixes crashes when restarting some decoders or leaving layout editing mode.</p>
             </description>
         </release>
         <release version="0.7.2" date="2024-09-26">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.7.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.7.2</url>
             <description>
                 <p>Adds full-library search, command-line playback controls, album shuffle and repeat modes,
                     ASF playback, and volume shortcuts.</p>
@@ -392,14 +378,14 @@
             </description>
         </release>
         <release version="0.7.1" date="2024-09-21">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.7.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.7.1</url>
             <description>
                 <p>Adds splitter locking and OpenMPT configuration, improves the Script Editor,
                     and fixes metadata script parsing, ratings, and Selection Info.</p>
             </description>
         </release>
         <release version="0.7.0" date="2024-09-19">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.7.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.7.0</url>
             <description>
                 <p>Introduces ReplayGain playback and scrobbling with Last.fm and ListenBrainz.</p>
                 <p>Metadata, scripting, tagging, and playback information gain new controls,
@@ -407,7 +393,7 @@
             </description>
         </release>
         <release version="0.6.2" date="2024-08-31">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.6.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.6.2</url>
             <description>
                 <p>Introduces theme support with custom palettes, fonts, a dark theme,
                     and the option to include themes in exported layouts.</p>
@@ -416,14 +402,14 @@
             </description>
         </release>
         <release version="0.6.1" date="2024-08-27">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.6.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.6.1</url>
             <description>
                 <p>Adds an option to save all playlists, improves dialog menu labels,
                     and fixes playlist file extensions and a waveform generation memory leak.</p>
             </description>
         </release>
         <release version="0.6.0" date="2024-08-27">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.6.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.6.0</url>
             <description>
                 <p>Introduces playback directly from archives, file renaming and moving tools, and plugins for tracker,
                     game-music, raw audio, and additional common formats.</p>
@@ -434,14 +420,14 @@
             </description>
         </release>
         <release version="0.5.3" date="2024-07-07">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.5.3</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.5.3</url>
             <description>
                 <p>Fixes file properties for external tracks, CUE track durations,
                     and starting playback when sending tracks to a new playlist.</p>
             </description>
         </release>
         <release version="0.5.2" date="2024-07-07">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.5.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.5.2</url>
             <description>
                 <p>Introduces a playback queue viewer and editor, adds playlist cut, copy, paste, and crop actions,
                     and improves performance with large playlists.</p>
@@ -450,7 +436,7 @@
             </description>
         </release>
         <release version="0.5.1" date="2024-06-29">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.5.1</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.5.1</url>
             <description>
                 <p>Adds a volume slider mode and options for unavailable tracks and Library Tree animation.</p>
                 <p>Playback after fading, playlist scrolling, filter selection,
@@ -458,7 +444,7 @@
             </description>
         </release>
         <release version="0.5.0" date="2024-06-28">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.5.0</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.5.0</url>
             <description>
                 <p>Introduces CUE sheet support, M3U playlist import and export, artwork browsing,
                     and audio decoder and tag reader plugins.</p>
@@ -467,14 +453,14 @@
             </description>
         </release>
         <release version="0.4.5" date="2024-06-05">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.4.5</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.4.5</url>
             <description>
                 <p>Fixes startup playback when the saved output is unavailable
                     and keeps the playback position paused correctly.</p>
             </description>
         </release>
         <release version="0.4.4" date="2024-06-04">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.4.4</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.4.4</url>
             <description>
                 <p>Adds an optional tray icon, periodic saving, hardware device selection, pause and stop fading,
                     and a lyrics widget.</p>
@@ -483,7 +469,7 @@
             </description>
         </release>
         <release version="0.4.3" date="2024-05-23">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.4.3</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.4.3</url>
             <description>
                 <p>Expands tool button, layout, playlist, and waveform controls and improves
                     playback statistics performance.</p>
@@ -492,7 +478,7 @@
             </description>
         </release>
         <release version="0.4.2" date="2024-05-16">
-            <url type="details">https://github.com/fooyin/fooyin/releases/tag/v0.4.2</url>
+            <url type="details">https://github.com/youshiyouzhong/zhongting/releases/tag/v0.4.2</url>
             <description>
                 <p>Introduces playlist artwork columns and improves artwork caching, playlist performance, tabs,
                     waveform controls, layouts, and natural sorting.</p>
@@ -501,5 +487,5 @@
             </description>
         </release>
     </releases>
-    <translation type="qt">fooyin</translation>
+    <translation type="qt">zhongting</translation>
 </component>

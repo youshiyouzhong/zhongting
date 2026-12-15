@@ -1,11 +1,11 @@
-# Keep this manifest in sync with https://github.com/flathub/org.fooyin.fooyin
+# 终听（zhongting）的 Flatpak manifest，基于上游 org.fooyin.fooyin
 # The fooyin source is intentionally a local directory so CI builds the commit instead of the pinned release
 
-app-id: org.fooyin.fooyin
+app-id: org.zhongting.zhongting
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
-command: fooyin-wrapper
+command: zhongting-wrapper
 finish-args:
   - --device=all # Needed for access to CD/DVD drives
   - --filesystem=xdg-download
@@ -16,7 +16,7 @@ finish-args:
   - --filesystem=/mnt
   - --filesystem=/media
   - --filesystem=/run/media
-  - --own-name=org.mpris.MediaPlayer2.fooyin
+  - --own-name=org.mpris.MediaPlayer2.zhongting
   - --share=ipc
   - --share=network
   - --socket=fallback-x11
@@ -96,7 +96,7 @@ modules:
           type: git
           tag-pattern: ^([\d.]+)$
 
-  - name: fooyin
+  - name: zhongting
     buildsystem: cmake-ninja
     builddir: true
     config-opts:
@@ -117,9 +117,9 @@ modules:
   - name: wrapper
     buildsystem: simple
     build-commands:
-      - install -Dm755 fooyin-wrapper /app/bin/fooyin-wrapper
-      - desktop-file-edit --set-key=Exec --set-value='/app/bin/fooyin-wrapper %F'
-        /app/share/applications/org.fooyin.fooyin.desktop
+      - install -Dm755 zhongting-wrapper /app/bin/zhongting-wrapper
+      - desktop-file-edit --set-key=Exec --set-value='/app/bin/zhongting-wrapper %F'
+        /app/share/applications/org.zhongting.zhongting.desktop
     sources:
       - type: file
-        path: fooyin-wrapper
+        path: zhongting-wrapper
