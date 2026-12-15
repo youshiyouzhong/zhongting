@@ -1,16 +1,16 @@
 [Desktop Entry]
-Name=fooyin
+Name=终听
 Type=Application
-GenericName=fooyin Music Player
-Comment=Manage and play your local music collection
-Comment[cs]=Spravuj a přehrávej svou lokální hudební kolekci
+GenericName=音乐播放器
+Comment=管理并播放本地音乐收藏
+Comment[cs]=Spravuj a přehravej svou lokalni hudebni kolekci
 Comment[ru]=Организация и воспроизведение вашей локальной фонотеки
 Comment[sv]=Hantera och spela din lokala musiksamling
-Exec=fooyin %F
-TryExec=fooyin
+Exec=zhongting %F
+TryExec=zhongting
 Icon=org.fooyin.fooyin
 Terminal=false
 Categories=AudioVideo;Player;Qt;Audio;
 MimeType=@FOOYIN_MIMETYPES@
 StartupNotify=false
-StartupWMClass=fooyin
+StartupWMClass=zhongting

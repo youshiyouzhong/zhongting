@@ -1,8 +1,8 @@
-# Building Fooyin
+# 构建终听（zhongting）
 
 ## Requirements
 
-To build Fooyin you will need *at least*:
+构建终听至少需要：
 
 - CMake (3.18+)
 - a C++ compiler with C++23 support
@@ -81,7 +81,7 @@ sudo dnf install \
 
 ### Windows
 
-Official fooyin Windows builds use MSVC.
+Windows 下构建终听请使用 MSVC。
 
 Install the following tools:
 
@@ -105,21 +105,21 @@ Set the following user or system environment variable:
 
 ### Building from the command line
 
-1. Using a terminal, switch to the directory where fooyin will be checked out
-2. Clone the fooyin repository (including submodules):
+1. 打开终端，切换到准备存放终听源码的目录
+2. 克隆终听仓库（含子模块）：
 
 ```
-git clone --recurse-submodules https://github.com/fooyin/fooyin.git
+git clone --recurse-submodules https://github.com/youshiyouzhong/zhongting.git
 ```
 
-3. Switch into the directory: `cd fooyin`
+3. 进入目录：`cd zhongting`
 4. Run CMake to generate a build environment:
 
 ```
 cmake -S . -G Ninja -B <BUILD_DIRECTORY>
 ```
 
-5. And then build fooyin:
+5. 然后构建终听：
 
 ```
 cmake --build <BUILD_DIRECTORY>
@@ -132,11 +132,11 @@ A *Release* build is built by default. This can be changed by passing either
 
 The following options can be passed to CMake to customise the build:
 
-* `-DBUILD_SHARED_LIBS` - Build fooyin's libraries as shared (ON by default)
+* `-DBUILD_SHARED_LIBS` - 以共享库形式构建终听的库（默认 ON）
 * `-DBUILD_TESTING` - Build tests (OFF by default)
 * `-DBUILD_SENSITIVE_TESTING` - Build time-sensitive tests (OFF by default; may be unreliable in heavily 
 loaded environments)
-* `-DBUILD_PLUGINS` - Build the plugins included with fooyin (ON by default)
+* `-DBUILD_PLUGINS` - 构建终听自带的插件（默认 ON）
 * `-DPLUGIN_SELECTION` - Select bundled plugins to build. Leave empty for the default set, use `none` for no plugins, 
 or use a semicolon/comma-separated list of plugin names to include or `-name` entries to exclude
 * `-DBUILD_ALSA` - Build the ALSA plugin (ON by default)
@@ -161,25 +161,25 @@ configuration has completed, select **Build All** from the **Build** menu.
 
 ### Additional plugin directories
 
-Set the `FOOYIN_PLUGIN_PATH` environment variable before starting fooyin to search additional directories for plugins.
+启动终听前设置 `FOOYIN_PLUGIN_PATH` 环境变量，可额外搜索插件目录。
 Separate multiple directories with `:` on Linux and macOS, or `;` on Windows. These directories are searched in
 addition to the default plugin directories.
 
 For example, on Linux:
 
 ```sh
-FOOYIN_PLUGIN_PATH="/path/to/plugins:/path/to/more/plugins" fooyin
+FOOYIN_PLUGIN_PATH="/path/to/plugins:/path/to/more/plugins" zhongting
 ```
 
 ## Installing
 
-Once built, fooyin can be installed using the following:
+构建完成后可用以下命令安装终听：
 
 ```
 cmake --install <BUILD_DIRECTORY>
 ```
 
-This will install fooyin to `/usr/local` by default.
+默认安装到 `/usr/local`。
 To install to a custom location, either pass it to `-DCMAKE_INSTALL_PREFIX`, or 
 use the prefix switch:
 
@@ -189,7 +189,7 @@ cmake --install <BUILD_DIRECTORY> --prefix <INSTALL_DIRECTORY>
 
 ## Uninstalling
 
-To uninstall fooyin, simply pass the uninstall target to CMake like so:
+卸载终听只需向 CMake 传入 uninstall 目标：
 
 ```
 cmake --build <BUILD_DIRECTORY> --target uninstall
@@ -197,5 +197,5 @@ cmake --build <BUILD_DIRECTORY> --target uninstall
 
 ### Notes for package maintainers
 
-* The install script above will handle installation of all files needed by fooyin following the typical Linux FHS.
+* 上述安装脚本会按 Linux FHS 惯例安装终听所需的全部文件。
 For non-standard installations outside of this hierarchy, turn off `INSTALL_FHS`.

@@ -2,152 +2,127 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="data/icons/logo-dark.svg">
     <source media="(prefers-color-scheme: light)" srcset="data/icons/logo.svg">
-    <img src="data/icons/logo.svg" width="40%" alt="fooyin logo">
+    <img src="data/icons/logo.svg" width="42%" alt="终听">
   </picture>
 </p>
 
 <hr />
 
 <p align="center" style="font-size: 18px;">
-<a href="https://github.com/fooyin/fooyin/actions/workflows/build.yml"><img src="https://github.com/fooyin/fooyin/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
-<a href="https://app.codacy.com/gh/fooyin/fooyin/dashboard?utm_source=gh&utm_medium=referral&utm_content=&utm_campaign=Badge_grade"><img src="https://app.codacy.com/project/badge/Grade/ae0c3e9825d849b0b64697e59e4dfea6" alt="Code quality"></a>
-<a href="https://translate.codeberg.org/engage/fooyin/"><img src="https://translate.codeberg.org/widget/fooyin/svg-badge.svg" alt="Translation status" /></a>
-<a href="https://repology.org/project/fooyin/versions"><img src="https://repology.org/badge/tiny-repos/fooyin.svg" alt="Packaging status"></a>
+<a href="https://github.com/youshiyouzhong/zhongting/actions/workflows/build.yml"><img src="https://github.com/youshiyouzhong/zhongting/actions/workflows/build.yml/badge.svg" alt="构建状态"></a>
+<a href="https://github.com/youshiyouzhong/zhongting/releases"><img src="https://img.shields.io/github/v/release/youshiyouzhong/zhongting?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC" alt="最新版本"></a>
 </p>
 
 <hr />
 
 <p align="center">
-<a href="https://fooyin.org">Website</a> ·
-<a href="https://fooyin.org/download">Download</a> ·
-<a href="https://docs.fooyin.org/en/latest/">Documentation</a> ·
-<a href="https://docs.fooyin.org/en/latest/quick-start/quick-start.html">Quick start</a> ·
-<a href="https://github.com/fooyin/fooyin/releases">Releases</a> ·
-<a href="https://github.com/fooyin/fooyin/releases/tag/nightly">Nightly</a>
+<a href="https://github.com/youshiyouzhong/zhongting/releases">下载</a> ·
+<a href="BUILD.md">从源码构建</a> ·
+<a href="CHANGELOG.md">更新日志</a> ·
+<a href="ROADMAP.md">路线图</a>
 </p>
 
-## A customisable music player
+## 关于终听
 
-fooyin is a customisable desktop music player. It combines flexible playback, library management, playlists, and scripting tools in an interface that can be rearranged from a blank canvas or adapted from preset layouts.
+**终听（zhongting）** 是一款可定制的桌面音乐播放器，专注于「本地曲库 + 沉浸式播放」这两件事。
 
-It's built around extensibility and supports plugins for widgets, decoders, tag readers, DSPs, and integrations, and includes FooScript for advanced display formatting, queries, autoplaylists, and widget behaviour.
+界面可以像积木一样自由拼装：从空白画布开始搭建，也可以套用内置布局。播放页提供唱片机式的全屏体验，转盘、唱臂、歌词与底栏会跟随当前封面的颜色自动调色。插件体系覆盖解码器、标签读取、DSP、界面控件与各类集成，脚本引擎则负责列表显示格式、查询条件与自动播放列表逻辑。
 
-<table>
-  <tr>
-    <td><img src="https://fooyin.org/assets/images/simple.webp" alt="Simple layout"></td>
-    <td><img src="https://fooyin.org/assets/images/browser.webp" alt="Directory browser layout"></td>
-  </tr>
-  <tr>
-    <td><img src="https://fooyin.org/assets/images/obsidian.webp" alt="Obsidian layout"></td>
-    <td><img src="https://fooyin.org/assets/images/gallery.webp" alt="Gallery layout"></td>
-  </tr>
-  <tr>
-    <td><img src="https://fooyin.org/assets/images/radio.webp" alt="Radio layout"></td>
-    <td><img src="https://fooyin.org/assets/images/waveform.webp" alt="Waveform layout"></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="https://fooyin.org/assets/images/custom.webp" alt="Custom layout"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/screenshot-nowplaying.png" width="88%" alt="终听全屏播放页">
+</p>
 
-## Features
+## 主要特性
 
-### Playback
+### 播放
 
-- Support for major audio formats and containers, including FLAC, MP3, MP4, Vorbis, Opus, WavPack, WAV, AIFF, MKA, Musepack, and Monkey's Audio
-- Native support for VGM and tracker/module formats through optional plugins
-- Playback of files directly from archives
-- CUE sheet support, including embedded CUE sheets
-- Audio CD playback and ripping (Linux-only)
-- File integrity checks and AccurateRip verification for complete discs
-- Internet radio discovery and remote audio stream playback
-- Gapless and bit-perfect playback
-- Playlist-led and queue-led playback modes
-- Configurable fade and crossfade behaviour for pause, stop, seek, manual track changes, and automatic transitions
-- Waveform seekbar, spectrum, spectrogram, oscilloscope, VU and peak meters, and projectM visualisations
-- Audio output and device configuration
-- Command-line playback controls and support for opening files, directories, and remote URLs
+- 支持 FLAC、MP3、MP4、Vorbis、Opus、WavPack、WAV、AIFF、MKA、Musepack、Monkey's Audio 等主流音频格式与容器
+- 可选插件扩展 VGM 与各类音轨／模块音乐格式，并可直接播放压缩包内的文件
+- 支持 CUE 分轨，含内嵌 CUE
+- 无缝播放与位精确（bit-perfect）输出
+- 以播放列表或以播放队列为主的两种播放方式
+- 暂停、停止、跳转、切歌与自动衔接均可配置淡入淡出与交叉淡化
+- 波形进度条、频谱、声谱图、示波器、VU 表与峰值表、projectM 可视化
+- 音频输出与设备设置，命令行控制播放及打开文件、目录与网络地址
 
-### Audio and metadata tools
+### 音频与标签工具
 
-- ReplayGain playback support and scanning
-- DSP chains with an equaliser, resampling, tempo, pitch, rate, and plugin-provided DSPs
-- Built-in tag editor and metadata management tools
-- Quick Tagger for configurable metadata actions
-- MusicBrainz metadata lookup
-- Artwork embedding, downloading, viewing, exporting, and extracting
-- File renaming, copying, moving, and deletion
-- Audio conversion to WAV, FLAC, ALAC, WavPack, MP3, AAC, Vorbis, and Opus with reusable presets
+- ReplayGain 播放支持与扫描
+- DSP 链：均衡器、重采样、变速、变调，以及插件提供的其他 DSP
+- 内置标签编辑器与元数据管理，快速标记（Quick Tagger）可自定义动作
+- MusicBrainz 元数据检索
+- 封面嵌入、下载、查看、导出与提取
+- 文件重命名、复制、移动与删除
+- 音频转换：WAV、FLAC、ALAC、WavPack、MP3、AAC、Vorbis、Opus，转换配置可保存复用
 
-### Library and playlists
+### 曲库与播放列表
 
-- Advanced filtering and search on library and playlist data
-- Ratings, play counts, and loved status
-- Library statistics and listening history
-- Standard playlists plus autoplaylists
-- Playback queue
-- M3U/M3U8 import and export
-- Library tree and directory browser views
-- Library Filters with cover flow and inline track expansion
+- 曲库与播放列表的高级筛选与搜索
+- 评级、播放次数与「喜欢」标记
+- 曲库统计与收听历史
+- 普通播放列表与自动播放列表，M3U/M3U8 导入导出
+- 播放队列、曲库树与目录浏览视图
+- 曲库筛选器支持封面流与列表内展开
 
-### Widgets, scripting, and customisation
+### 界面、脚本与定制
 
-- Fully customisable interface from a blank canvas or preset layouts
-- Custom fooyin style and component theme editor with artwork-derived colours
-- Lyrics search, editing, syncing, and display
-- FooScript for advanced formatting, display logic, queries, and autoplaylists
-- Rich text and script formatting support across most widgets and views
-- Configurable application and global keyboard shortcuts
+- 界面可从空白画布自由搭建，内置多套预设布局
+- 主题系统：颜色、字体与外观三套预设，可导入导出主题文件，并支持从封面提取配色
+- **唱片机式全屏播放页**：转盘、唱臂与歌词，随封面颜色动态调色，浅色／深色两套出片质感
+- 歌词搜索、编辑、同步与显示
+- FooScript 脚本支持高级显示格式、显示逻辑、查询条件与自动播放列表
+- 多数控件与视图支持富文本与脚本格式化
+- 可配置应用级与全局快捷键
 
-### Plugins and integrations
+### 插件与集成
 
-- MPRIS support for desktop and media key integration
-- Desktop track notifications with playback controls
-- Sleep and display inhibition during playback
-- Scrobbling support for Last.fm, Libre.fm, ListenBrainz, and custom services
-- Discord Rich Presence with artwork support
-- Run Services for launching external applications
+- MPRIS（Linux 桌面与媒体键集成）
+- 桌面播放通知与通知栏控制
+- 播放期间阻止休眠与熄屏
+- Last.fm、Libre.fm、ListenBrainz 与自定义服务的听歌记录
+- Discord Rich Presence（支持封面）
+- 运行服务：从播放器启动外部程序
 
-## Installation
+## 平台支持
 
-The [download page](https://fooyin.org/download) lists the Flathub package and packages available through Linux distribution repositories. 
-Release notes and downloadable artifacts are published on [GitHub Releases](https://github.com/fooyin/fooyin/releases).
-The [latest nightly build](https://github.com/fooyin/fooyin/releases/tag/nightly) is also available for testing upcoming changes.
+- **Windows**：主要开发与验证平台（Qt 6 + MSVC，x64 / arm64）
+- **Linux**：提供 deb、rpm、AppImage 与 Flatpak 打包配置
+- **macOS**：保留构建配置，用于本地自用构建
 
-## Building from source
+## 从源码构建
 
-See [BUILD.md](BUILD.md) for dependencies, build options, and installation instructions.
+依赖、构建选项与安装步骤见 [BUILD.md](BUILD.md)。Windows 下使用 MSVC 2022 + Qt 6.12 + vcpkg 的参考流程如下：
 
-## Platform support
+```
+cmake --preset release
+cmake --build build-release-vcpkg -j <核心数>
+```
 
-fooyin is developed and supported on Linux and Windows. Build configurations and CI workflows are also maintained for macOS.
+构建产物为 `build-release-vcpkg/run/zhongting.exe`，插件与资源位于同一目录。
 
-Official macOS support is coming soon.
+## 数据与配置位置
 
-## Documentation and support
+- 配置与布局：`%LOCALAPPDATA%\zhongting`（Windows）、`~/.config/zhongting`（Linux）
+- 曲库数据库与封面缓存：`%APPDATA%\zhongting`（Windows）、`~/.local/share/zhongting`（Linux）
 
-- Read the [documentation](https://docs.fooyin.org/en/latest/) or follow the [quick-start guide](https://docs.fooyin.org/en/latest/quick-start/quick-start.html).
-- Visit the [support page](https://fooyin.org/support) for help and frequently asked questions.
-- Report bugs and request features through the [GitHub issue tracker](https://github.com/fooyin/fooyin/issues).
-- See [ROADMAP.md](ROADMAP.md) for upcoming releases and long-term plans, or [CHANGELOG.md](CHANGELOG.md) for previous changes.
+首次启动时会检测旧目录。如果新目录尚不存在而上游命名（`fooyin`）的目录存在，程序会把整棵目录树复制过去，曲库、播放统计、布局与主题设置一并沿用，无需重新扫描。
 
-## Contributing and translations
+## 下载与版本
 
-Contributions through code, bug reports, documentation, testing, translation, or user support are welcome. Before contributing, please read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+构建产物发布在 [GitHub Releases](https://github.com/youshiyouzhong/zhongting/releases)，包含 Windows 便携包、Linux 各发行版安装包与 AppImage。推送形如 `v0.16.x` 的版本标签会自动触发构建并发布。
 
-Translations are managed on [Codeberg Translate](https://translate.codeberg.org/projects/fooyin/). To test a translation locally, follow the instructions in [issue #679](https://github.com/fooyin/fooyin/issues/679).
+## 文档与反馈
 
-## Licence
+- 构建与依赖问题先看 [BUILD.md](BUILD.md)
+- 行为变更与历史版本见 [CHANGELOG.md](CHANGELOG.md)
+- 问题与需求请提交到 [Issues](https://github.com/youshiyouzhong/zhongting/issues)
 
-fooyin is free software released under the [GNU General Public License, version 3 or later](COPYING).
+## 致谢与许可
 
-## Code signing policy
+终听基于 [fooyin](https://github.com/fooyin/fooyin)（作者 Luke Taylor）二次开发，在其界面框架、插件体系与脚本引擎之上做了本地化与播放页改造。上游版权归原作者所有。
 
-- Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
-- Committer and reviewer: [Luke Taylor (@ludouzi)](https://github.com/ludouzi)
-- Approver: [Luke Taylor (@ludouzi)](https://github.com/ludouzi)
-- This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it
+本项目为自由软件，遵循 [GNU 通用公共许可证第三版或更高版本](COPYING) 发布，源码见本仓库。
 
-## Donate
+## 隐私说明
 
-If you would like to support fooyin development, see the [donate page](https://fooyin.org/donate).
+终听不会向外部服务器上传任何信息。仅在用户主动使用网络功能（如网络电台、歌词检索、元数据查询、听歌记录）时，才会与对应的服务通信。

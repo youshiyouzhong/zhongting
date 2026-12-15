@@ -14,10 +14,15 @@ endif()
 project(
     fooyin
     VERSION 0.16.2
-    DESCRIPTION "A customisable music player"
-    HOMEPAGE_URL "https://www.fooyin.org"
+    DESCRIPTION "终听 - 一款可定制的音乐播放器"
+    HOMEPAGE_URL "https://github.com/youshiyouzhong/zhongting"
     LANGUAGES CXX
 )
+
+# The build system, the plugin API and the test targets keep the upstream name, but everything the
+# user sees is 终听 / zhongting: the binary is renamed so the process shows up as zhongting.
+set(ZHONGTING_EXECUTABLE_NAME "zhongting")
+set(ZHONGTING_DISPLAY_NAME "终听")
 
 set(FOOYIN_VERSION_MAJOR ${PROJECT_VERSION_MAJOR})
 set(FOOYIN_VERSION_MINOR ${PROJECT_VERSION_MINOR})
@@ -417,6 +422,18 @@ qt_add_resources(SOURCES data/icons.qrc)
 qt_add_resources(SOURCES data/layouts.qrc)
 
 qt_add_executable(fooyin WIN32 MACOSX_BUNDLE ${SOURCES} ${TRANSLATIONS})
+
+# The target keeps its name so the build files, plugins and tests do not have to care, but the file it
+# produces is zhongting.exe, which is what the task manager and the about box report.
+set_target_properties(fooyin PROPERTIES OUTPUT_NAME "${ZHONGTING_EXECUTABLE_NAME}")
+if(APPLE)
+    set_target_properties(
+        fooyin
+        PROPERTIES OUTPUT_NAME "${ZHONGTING_EXECUTABLE_NAME}"
+                   MACOSX_BUNDLE_BUNDLE_NAME "${ZHONGTING_EXECUTABLE_NAME}"
+                   MACOSX_BUNDLE_GUI_IDENTIFIER "org.zhongting.zhongting"
+    )
+endif()
 if(APPLE)
     set_target_properties(fooyin PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${FOOYIN_OUTPUT_PREFIX}")
     target_include_directories(fooyin BEFORE PRIVATE "${FOOYIN_ICU_INCLUDE_DIR}")

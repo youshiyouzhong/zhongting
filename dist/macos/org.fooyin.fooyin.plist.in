@@ -3,16 +3,16 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>@PROJECT_NAME@</string>
+    <string>@ZHONGTING_EXECUTABLE_NAME@</string>
 
     <key>CFBundleIdentifier</key>
     <string>org.fooyin.fooyin</string>
 
     <key>CFBundleName</key>
-    <string>@PROJECT_NAME@</string>
+    <string>@ZHONGTING_DISPLAY_NAME@</string>
 
     <key>CFBundleDisplayName</key>
-    <string>@PROJECT_NAME@</string>
+    <string>@ZHONGTING_DISPLAY_NAME@</string>
 
     <key>CFBundleVersion</key>
     <string>@PROJECT_VERSION@</string>

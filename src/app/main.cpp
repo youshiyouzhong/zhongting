@@ -33,11 +33,18 @@
 #include <kdsingleapplication.h>
 
 #include <QApplication>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
 #include <QLoggingCategory>
+#include <QStandardPaths>
 
 #include <QSurfaceFormat>
 
 #include <iostream>
+
+#include <array>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -86,6 +93,65 @@ void configureDllSearchPaths()
     SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
 }
 #endif
+
+/*!
+ * Copies a directory tree, used only for the one-off move away from the upstream directory name.
+ * Plain copies rather than moves, so an interrupted migration never leaves the original half gone.
+ */
+bool copyDirectoryTree(const QString& source, const QString& target)
+{
+    QDirIterator it{source, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories};
+    bool copied{false};
+
+    while(it.hasNext()) {
+        const QString from = it.next();
+        const QString to   = target + from.mid(source.length());
+
+        if(it.fileInfo().isDir()) {
+            QDir{}.mkpath(to);
+            continue;
+        }
+
+        QDir{}.mkpath(QFileInfo{to}.absolutePath());
+
+        if(!QFile::exists(to) && QFile::copy(from, to)) {
+            copied = true;
+        }
+    }
+
+    return copied;
+}
+
+/*!
+ * The application directory is named after the application, so renaming the player leaves an existing
+ * collection and its settings behind under the old name. When the new directory does not exist yet and
+ * the old one does, carry the old tree over before anything opens the database.
+ */
+void migrateLegacyApplicationDirectories()
+{
+    const QString legacyName = QStringLiteral("fooyin");
+    const std::array<QStandardPaths::StandardLocation, 2> rootTypes{QStandardPaths::AppConfigLocation,
+                                                                   QStandardPaths::AppDataLocation};
+
+    for(const auto rootType : rootTypes) {
+        const QString current = QStandardPaths::writableLocation(rootType);
+        if(current.isEmpty() || QDir{current}.exists()) {
+            continue;
+        }
+
+        // The current directory ends with the new name, so the legacy sibling is the same path with the
+        // last component swapped back.
+        QString legacy = current;
+        legacy.truncate(legacy.lastIndexOf(QLatin1Char('/')) + 1);
+        legacy += legacyName;
+        if(!QDir{legacy}.exists()) {
+            continue;
+        }
+
+        QDir{}.mkpath(current);
+        copyDirectoryTree(legacy, current);
+    }
+}
 
 void parseCmdOptions(Fooyin::Application& app, Fooyin::GuiApplication& guiApp, const CommandLine& cmdLine)
 {
@@ -237,8 +303,12 @@ int main(int argc, char** argv)
     Q_INIT_RESOURCE(data);
     Q_INIT_RESOURCE(icons);
 
-    QCoreApplication::setApplicationName(u"fooyin"_s);
+    // The application name decides where the config directory, the layout files and the library
+    // database live. It carries the product name, with the old tree migrated once on first start.
+    QCoreApplication::setApplicationName(u"zhongting"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(VERSION));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("终听"));
+    migrateLegacyApplicationDirectories();
     QGuiApplication::setDesktopFileName(u"org.fooyin.fooyin"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
 

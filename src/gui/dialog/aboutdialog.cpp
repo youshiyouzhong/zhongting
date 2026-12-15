@@ -49,28 +49,28 @@ QString compilerVersion()
 
 QString copyright()
 {
-    return u"Copyright © 2022–2026, Luke Taylor. All rights reserved.<br/>"
+    return u"终听 (zhongting) 基于 fooyin 开发，原始版权归 Luke Taylor 所有："
+           "Copyright © 2022–2026, Luke Taylor. All rights reserved.<br/>"
            "<br/>"
-           "%1 is free software released under GPL. The source code is available on %2<br/>"
+           "本程序是自由软件，按 GPL 协议发布，源代码见 %1<br/>"
            "<br/>"
-           "You should have received a copy of the GNU General Public License along with this program. If "
-           "not, see "
-           "%3"_s.arg("fooyin"_L1, R"(<a href="https://github.com/fooyin/fooyin">GitHub</a>.)"_L1,
-                      R"(<a href="http://www.gnu.org/licenses">http://www.gnu.org/licenses</a>.)"_L1);
+           "您应当已随程序收到 GNU 通用公共许可证副本，如果没有，请访问 %2"_s
+        .arg(R"(<a href="https://github.com/youshiyouzhong/zhongting">GitHub</a>)"_L1,
+             R"(<a href="http://www.gnu.org/licenses">http://www.gnu.org/licenses</a>)"_L1);
 }
 
 QString qtVersion()
 {
-    return u"Based on Qt %1 (%2, %3)"_s.arg(QString::fromLatin1(QT_VERSION_STR), compilerVersion(),
-                                            QSysInfo::buildCpuArchitecture());
+    return u"基于 Qt %1（%2，%3）"_s.arg(QString::fromLatin1(QT_VERSION_STR), compilerVersion(),
+                                       QSysInfo::buildCpuArchitecture());
 }
 
 QString description()
 {
     return u"<h3>%1</h3>"
-           "Version: %2<br/>"
+           "版本：%2<br/>"
            "%3<br/>"
-           "<br/>"_s.arg("fooyin"_L1, QCoreApplication::applicationVersion(), qtVersion());
+           "<br/>"_s.arg(QStringLiteral("终听"), QCoreApplication::applicationVersion(), qtVersion());
 }
 } // namespace
 
@@ -79,7 +79,7 @@ AboutDialog::AboutDialog(QWidget* parent)
     : QDialog{parent}
     , m_icon{new QLabel(this)}
 {
-    setWindowTitle(tr("About fooyin"));
+    setWindowTitle(QStringLiteral("关于终听"));
     auto* layout = new QGridLayout(this);
     layout->setSizeConstraint(QLayout::SetFixedSize);
 
