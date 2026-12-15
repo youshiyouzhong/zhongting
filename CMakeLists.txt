@@ -417,6 +417,10 @@ set(SOURCES
     src/app/main.cpp
 )
 
+if(WIN32)
+    list(APPEND SOURCES src/app/winaumid.cpp)
+endif()
+
 qt_add_resources(SOURCES data/data.qrc)
 qt_add_resources(SOURCES data/icons.qrc)
 qt_add_resources(SOURCES data/layouts.qrc)

@@ -20,6 +20,9 @@
 #include "version.h"
 
 #include "commandline.h"
+#ifdef Q_OS_WIN
+#include "winaumid.h"
+#endif
 
 #include <core/application.h>
 #include <core/coresettings.h>
@@ -38,6 +41,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLoggingCategory>
+#include <QSettings>
 #include <QStandardPaths>
 
 #include <QSurfaceFormat>
@@ -353,6 +357,12 @@ int main(int argc, char** argv)
         if(!checkInstance(instance)) {
             return 0;
         }
+
+#ifdef Q_OS_WIN
+        // Still ahead of the first window: the shell captions media sessions with the AppUserModelID
+        // of the process that owns them, and resolves that ID through this registration.
+        registerWindowsApplicationIdentity(QCoreApplication::applicationFilePath());
+#endif
     }
 
     const QApplication app{argc, argv};
