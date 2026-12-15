@@ -44,18 +44,18 @@ VERSION="$(sed -nE 's/^[[:space:]]*VERSION[[:space:]]+([^[:space:])]+).*/\1/p' "
 VERSION="${FOOYIN_APPIMAGE_VERSION:-$VERSION${FOOYIN_VERSION_SUFFIX:-}}"
 ARCH="$APPIMAGE_ARCH"
 OUTPATH="$OUTPUT_DIR"
-OUTNAME="fooyin-$VERSION-$ARCH.AppImage"
+OUTNAME="zhongting-$VERSION-$ARCH.AppImage"
 DESKTOP=/usr/share/applications/org.fooyin.fooyin.desktop
 ICON=/usr/share/icons/hicolor/256x256/apps/org.fooyin.fooyin.png
 UPDATE_REPOSITORY="${GITHUB_REPOSITORY:-fooyin/fooyin}"
 UPDATE_CHANNEL="${FOOYIN_APPIMAGE_UPDATE_CHANNEL:-latest}"
-UPINFO="gh-releases-zsync|${UPDATE_REPOSITORY%/*}|${UPDATE_REPOSITORY#*/}|$UPDATE_CHANNEL|fooyin-*-$ARCH.AppImage.zsync"
+UPINFO="gh-releases-zsync|${UPDATE_REPOSITORY%/*}|${UPDATE_REPOSITORY#*/}|$UPDATE_CHANNEL|zhongting-*-$ARCH.AppImage.zsync"
 
 export APPDIR ARCH OUTPATH OUTNAME VERSION DESKTOP ICON UPINFO
 export DEPLOY_PIPEWIRE=1
 export QT_QPA_PLATFORM=offscreen
 
-"$QUICK_SHARUN" /usr/bin/fooyin /usr/lib/fooyin/plugins
+"$QUICK_SHARUN" /usr/bin/zhongting /usr/lib/fooyin/plugins
 "$QUICK_SHARUN" --make-appimage
 (
     cd "$BUILD_DIR"
