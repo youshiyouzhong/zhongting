@@ -68,6 +68,10 @@ public:
     void toggleVisibility();
     void exit();
 
+    /*! Steps the window out of the way while the full screen player runs, and brings it back once the
+     *  player closes. The previous maximised or normal state is restored. */
+    void setNowPlayingActive(bool active);
+
     void setTitle(const QString& title);
     void resetTitle();
     void showHiddenMenu(QAction* activeAction = nullptr, QWidget* anchor = nullptr);

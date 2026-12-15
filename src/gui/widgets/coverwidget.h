@@ -92,6 +92,10 @@ public:
     void rescaleCover();
     void reloadCover();
 
+    /*! The artwork's on-screen rectangle in global coordinates, used as the target of the full screen
+     *  player's collapse animation. Returns a null rect while nothing is drawn. */
+    [[nodiscard]] QRect artworkRectGlobal() const;
+
     [[nodiscard]] QString name() const override;
     [[nodiscard]] QString layoutName() const override;
 

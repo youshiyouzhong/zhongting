@@ -22,6 +22,7 @@
 #include "playlistcontroller.h"
 #include "playlisttabsconfigdialog.h"
 #include "playlistuicontroller.h"
+#include "playlistwidget.h"
 #include "presetregistry.h"
 
 #include <core/player/playercontroller.h>
@@ -73,6 +74,7 @@ constexpr auto PlaylistTabsClearButtonKey = u"PlaylistTabs/ShowClearButton";
 constexpr auto PlaylistTabsCloseButtonKey = u"PlaylistTabs/ShowCloseButton";
 constexpr auto PlaylistTabsMiddleCloseKey = u"PlaylistTabs/CloseOnMiddleClick";
 constexpr auto PlaylistTabsDoubleClickKey = u"PlaylistTabs/DoubleClickAction";
+constexpr int PlaylistSearchWidth         = 300;
 
 namespace Fooyin {
 namespace {
@@ -210,6 +212,7 @@ void PlaylistTabs::applyConfig(const ConfigData& config)
     m_tabs->tabBar()->setExpanding(m_config.expand);
 
     setupButtons();
+    attachSearchWidget();
 
     refreshTabTitles();
 
@@ -466,6 +469,7 @@ int PlaylistTabs::addWidget(FyWidget* widget)
 {
     m_tabsWidget = widget;
     m_tabs->setWidget(m_tabsWidget);
+    attachSearchWidget();
 
     return 0;
 }
@@ -921,6 +925,28 @@ void PlaylistTabs::setupButtons()
     m_tabs->setCornerWidget(m_buttonsWidget, m_tabs->tabPosition() == SingleTabbedWidget::TabPosition::Top
                                                  ? Qt::TopLeftCorner
                                                  : Qt::BottomLeftCorner);
+}
+
+void PlaylistTabs::attachSearchWidget()
+{
+    auto* playlistWidget = qobject_cast<PlaylistWidget*>(m_tabsWidget.data());
+    if(!playlistWidget) {
+        return;
+    }
+
+    QWidget* search = playlistWidget->searchWidget();
+    if(!search) {
+        return;
+    }
+
+    // 搜索框常驻显示，并放进标签栏右侧
+    playlistWidget->setSearchInline(true);
+    search->setFixedWidth(PlaylistSearchWidth);
+
+    m_searchWidget = search;
+    m_tabs->setCornerWidget(search, m_tabs->tabPosition() == SingleTabbedWidget::TabPosition::Top
+                                        ? Qt::TopRightCorner
+                                        : Qt::BottomRightCorner);
 }
 
 void PlaylistTabs::tabChanged(int index) const

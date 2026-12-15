@@ -141,6 +141,7 @@ protected:
 private:
     void setupConnections();
     void setupButtons();
+    void attachSearchWidget();
 
     void tabChanged(int index) const;
     void tabMoved(int from, int to) const;
@@ -173,6 +174,7 @@ private:
     QVBoxLayout* m_layout;
     SingleTabbedWidget* m_tabs;
     QPointer<FyWidget> m_tabsWidget;
+    QPointer<QWidget> m_searchWidget;
     QPointer<QWidget> m_buttonsWidget;
     QPointer<QHBoxLayout> m_buttonsLayout;
 

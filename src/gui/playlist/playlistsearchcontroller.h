@@ -53,6 +53,8 @@ public:
     [[nodiscard]] QWidget* widget() const;
     [[nodiscard]] bool isOpen() const;
 
+    void setInline(bool enabled);
+
     bool open();
     void close();
     void navigate(int delta);
@@ -89,6 +91,7 @@ private:
     std::vector<int> m_matches;
     int m_matchIndex;
     bool m_resultsOutOfDate;
+    bool m_inline;
     uint64_t m_searchRequestToken;
 };
 } // namespace Fooyin

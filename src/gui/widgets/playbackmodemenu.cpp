@@ -20,6 +20,7 @@
 #include "gui/widgets/playbackmodemenu.h"
 
 #include <QApplication>
+#include <QHideEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -226,6 +227,37 @@ void PlaybackModeMenu::showAbove(QWidget* anchor)
     move(x, y);
     show();
     raise();
+
+    // Every click outside the card dismisses it, including one on the button that opened it. The card is a
+    // popup, so Qt would normally close it too, but the page underneath handles its own grabs and the
+    // dismissal is enforced here instead of relying on that.
+    qApp->installEventFilter(this);
+}
+
+void PlaybackModeMenu::hideEvent(QHideEvent* event)
+{
+    qApp->removeEventFilter(this);
+    QWidget::hideEvent(event);
+}
+
+bool PlaybackModeMenu::eventFilter(QObject* watched, QEvent* event)
+{
+    if(!isVisible()) {
+        return QWidget::eventFilter(watched, event);
+    }
+
+    if(event->type() == QEvent::MouseButtonPress || event->type() == QEvent::NonClientAreaMouseButtonPress) {
+        const auto* mouseEvent = static_cast<QMouseEvent*>(event);
+
+        if(!rect().contains(mapFromGlobal(mouseEvent->globalPosition().toPoint()))) {
+            close();
+            // Swallowing the press keeps the click off the widget underneath, which also stops the button
+            // from simply reopening the card on the same click.
+            return true;
+        }
+    }
+
+    return QWidget::eventFilter(watched, event);
 }
 
 void PlaybackModeMenu::paintEvent(QPaintEvent* event)

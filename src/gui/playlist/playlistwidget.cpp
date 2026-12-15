@@ -633,6 +633,16 @@ bool PlaylistWidget::openIntegratedSearch()
     return m_searchController->open();
 }
 
+QWidget* PlaylistWidget::searchWidget() const
+{
+    return m_searchController->widget();
+}
+
+void PlaylistWidget::setSearchInline(bool enabled)
+{
+    m_searchController->setInline(enabled);
+}
+
 void PlaylistWidget::resetModel()
 {
     m_searchController->markResultsOutOfDate();

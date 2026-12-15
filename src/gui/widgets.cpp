@@ -137,6 +137,9 @@
 #include <utils/settings/settingsdialogcontroller.h>
 #include <utils/stringutils.h>
 
+#include <QPointer>
+#include <QRect>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -416,8 +419,13 @@ void Widgets::registerWidgets()
                              &CoverWidget::reloadCover);
             QObject::connect(coverWidget, &CoverWidget::requestPropertiesDialog, m_gui->trackSelection(),
                              &TrackSelectionController::requestPropertiesDialog);
-            QObject::connect(coverWidget, &CoverWidget::requestFullScreenPlayer, m_gui,
-                             &GuiApplication::showFullScreenPlayer);
+            QObject::connect(coverWidget, &CoverWidget::requestFullScreenPlayer, m_gui, [gui = m_gui, coverWidget]() {
+                // The cover reports its own on-screen artwork rect, so leaving the full screen player can
+                // collapse back onto the very artwork the user clicked.
+                QPointer<CoverWidget> artwork{coverWidget};
+                gui->showFullScreenPlayerFromArtwork(
+                    [artwork]() { return artwork ? artwork->artworkRectGlobal() : QRect{}; });
+            });
             QObject::connect(coverWidget, &CoverWidget::requestArtworkSearch, this, &Widgets::showArtworkDialog);
             QObject::connect(coverWidget, &CoverWidget::requestArtworkRemoval, this, &Widgets::removeArtwork);
             QObject::connect(coverWidget, &CoverWidget::requestArtworkEmbedding, this, &Widgets::embedArtwork);

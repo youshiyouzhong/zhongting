@@ -184,6 +184,9 @@ public:
     void searchEvent(const SearchRequest& request) override;
     bool openIntegratedSearch();
 
+    [[nodiscard]] QWidget* searchWidget() const;
+    void setSearchInline(bool enabled);
+
     void resetModel() override;
     void resetModelThrottled() const override;
     void changePreset(const PlaylistPreset& preset);

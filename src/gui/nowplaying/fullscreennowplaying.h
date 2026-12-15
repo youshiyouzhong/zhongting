@@ -25,9 +25,11 @@
 #include <QColor>
 #include <QIcon>
 #include <QPixmap>
+#include <QRect>
 #include <QString>
 #include <QWidget>
 
+#include <functional>
 class QLabel;
 class QListWidget;
 class QPropertyAnimation;
@@ -111,10 +113,18 @@ public:
                          PlaylistHandler* playlistHandler, SettingsManager* settings, QWidget* parent = nullptr);
     ~FullScreenNowPlaying() override;
 
-    /*! Shows the window full screen and refreshes it from the current playback state. */
+    /*! Shows the window and refreshes it from the current playback state. */
     void showNowPlaying();
 
+    /*! Where the page should shrink to when it closes, in global coordinates. The provider is queried
+     *  each time the page is exited, so a moved or resized artwork is always picked up. A null rect
+     *  exits without an animation. */
+    void setCollapseTargetProvider(std::function<QRect()> provider);
+
 Q_SIGNALS:
+    /*! Emitted as the exit animation starts, before the page is hidden, so the main window can come back
+     *  underneath the collapsing page. */
+    void closing();
     void closed();
 
 protected:
@@ -224,6 +234,9 @@ private:
 
     bool m_seeking;
     double m_lastVolume;
+
+    std::function<QRect()> m_collapseTargetProvider;
+    bool m_collapsing;
 };
 } // namespace NowPlaying
 } // namespace Fooyin

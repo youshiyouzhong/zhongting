@@ -152,6 +152,7 @@
 #include <QVBoxLayout>
 
 #include <optional>
+#include <utility>
 
 Q_LOGGING_CATEGORY(GUI_APP, "fy.gui")
 
@@ -2238,7 +2239,8 @@ void GuiApplication::showScriptEditor()
 
 void GuiApplication::showSearchPlaylistDialog()
 {
-    if(m_settings->value<Settings::Gui::PlaylistIntegratedSearch>() && focusIntegratedPlaylistSearch()) {
+    // 播放列表里有常驻搜索框时，直接把焦点给它
+    if(focusIntegratedPlaylistSearch()) {
         return;
     }
 
@@ -2324,16 +2326,60 @@ void GuiApplication::showPlaylistManager()
 
 void GuiApplication::showFullScreenPlayer()
 {
+    openFullScreenPlayer({});
+}
+
+void GuiApplication::showFullScreenPlayerFromArtwork(std::function<QRect()> artworkRectProvider)
+{
+    openFullScreenPlayer(std::move(artworkRectProvider));
+}
+
+void GuiApplication::openFullScreenPlayer(std::function<QRect()> artworkRectProvider)
+{
     if(!m_fullScreenPlayer) {
         m_fullScreenPlayer = new NowPlaying::FullScreenNowPlaying(m_playerController, &m_coverProvider, m_library,
                                                                   m_playlistHandler, m_settings);
+
+        // Leaving the player happens in two steps: the main window comes back underneath while the player
+        // shrinks towards the artwork, then the player is hidden for good.
+        QObject::connect(m_fullScreenPlayer, &NowPlaying::FullScreenNowPlaying::closing, this,
+                         &GuiApplication::restoreMainWindowBehindNowPlaying);
+        QObject::connect(m_fullScreenPlayer, &NowPlaying::FullScreenNowPlaying::closed, this,
+                         &GuiApplication::restoreMainWindowBehindNowPlaying);
 
         if(QScreen* screen = m_mainWindow->screen()) {
             m_fullScreenPlayer->setScreen(screen);
         }
     }
 
+    m_fullScreenPlayer->setCollapseTargetProvider(std::move(artworkRectProvider));
     m_fullScreenPlayer->showNowPlaying();
+
+    // The player alone carries the window while it is open, so the main window steps aside. It is restored
+    // as the player collapses, which is what the artwork sized animation lands on.
+    if(!m_mainWindowHiddenForNowPlaying) {
+        m_mainWindowHiddenForNowPlaying = true;
+        m_mainWindow->setNowPlayingActive(true);
+    }
+}
+
+void GuiApplication::restoreMainWindowBehindNowPlaying()
+{
+    if(m_mainWindowHiddenForNowPlaying) {
+        m_mainWindowHiddenForNowPlaying = false;
+        m_mainWindow->setNowPlayingActive(false);
+    }
+
+    if(m_fullScreenPlayer && m_fullScreenPlayer->isVisible()) {
+        // Keep the player on top of the restored window, otherwise it disappears behind the window it is
+        // collapsing towards.
+        m_fullScreenPlayer->raise();
+        m_fullScreenPlayer->activateWindow();
+    }
+    else {
+        // The player is gone, so the keyboard and focus belong to the main window again.
+        m_mainWindow->raiseWindow();
+    }
 }
 
 bool GuiApplication::focusIntegratedPlaylistSearch() const

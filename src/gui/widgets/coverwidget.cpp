@@ -58,6 +58,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QSaveFile>
+#include <QStyle>
 #include <QStylePainter>
 #include <QTimer>
 #include <QTimerEvent>
@@ -753,6 +754,19 @@ void CoverWidget::paintEvent(QPaintEvent* /*event*/)
     }
 
     painter.drawItemPixmap(contentsRect(), Qt::AlignVCenter | m_coverAlignment, m_scaledCover);
+}
+
+QRect CoverWidget::artworkRectGlobal() const
+{
+    if(m_scaledCover.isNull()) {
+        return {};
+    }
+
+    // Same geometry as the paint above, so the rect lines up with what the user sees on screen.
+    const QRect rect = QStyle::alignedRect(layoutDirection(), Qt::AlignVCenter | m_coverAlignment,
+                                           m_scaledCover.deviceIndependentSize().toSize(), contentsRect());
+
+    return {mapToGlobal(rect.topLeft()), rect.size()};
 }
 
 void CoverWidget::openConfigDialog()

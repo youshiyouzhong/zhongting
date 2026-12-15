@@ -135,6 +135,11 @@ void MainWindow::open()
     }
 }
 
+void MainWindow::setNowPlayingActive(bool active)
+{
+    hideToTray(!active);
+}
+
 void MainWindow::raiseWindow()
 {
     raise();

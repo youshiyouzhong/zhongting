@@ -38,6 +38,7 @@
 #include <QBasicTimer>
 #include <QObject>
 #include <QPointer>
+#include <QRect>
 
 #include <functional>
 #include <memory>
@@ -118,6 +119,9 @@ public:
     void createNewLayout();
 
     void showFullScreenPlayer();
+    /*! Opens the full screen player knowing where the artwork sits, so closing it can collapse back onto
+     *  the artwork the user clicked. @p artworkRectProvider is queried again when the player closes. */
+    void showFullScreenPlayerFromArtwork(std::function<QRect()> artworkRectProvider);
 
     void createNewAutoPlaylist(std::function<void(Playlist*)> onFinished = {});
     void editAutoPlaylist(const UId& playlistId);
@@ -155,6 +159,9 @@ private:
     void setupConnections();
     void initialisePlugins();
     void showQuickSetup();
+
+    void openFullScreenPlayer(std::function<QRect()> artworkRectProvider);
+    void restoreMainWindowBehindNowPlaying();
 
     void showPluginsNotFoundMessage();
     void initialiseTray();
@@ -275,6 +282,7 @@ private:
     QPointer<QueueViewer> m_playbackQueueWidget;
     QPointer<PlaylistManagerWidget> m_playlistManagerWidget;
     NowPlaying::FullScreenNowPlaying* m_fullScreenPlayer{nullptr};
+    bool m_mainWindowHiddenForNowPlaying{false};
     Widgets* m_widgets;
     ConversionController* m_conversionController;
     VerificationController* m_verificationController;

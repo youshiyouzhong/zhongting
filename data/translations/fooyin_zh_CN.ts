@@ -21851,9 +21851,9 @@ Changes take effect the next time the PipeWire output is initialised.</source>
 <context>
     <name>Fooyin::PlaylistSearchController</name>
     <message>
-        <location filename="../../src/gui/playlist/playlistsearchcontroller.cpp" line="114"/>
-        <source>Search playlist</source>
-        <translation>搜索播放列表</translation>
+        <location filename="../../src/gui/playlist/playlistsearchcontroller.cpp" line="117"/>
+        <source>Search songs</source>
+        <translation>搜索歌曲</translation>
     </message>
     <message>
         <location filename="../../src/gui/playlist/playlistsearchcontroller.cpp" line="118"/>

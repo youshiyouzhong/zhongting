@@ -106,13 +106,15 @@ PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistC
     , m_close{new ToolButton(m_settings, m_widget)}
     , m_matchIndex{-1}
     , m_resultsOutOfDate{false}
+    , m_inline{false}
     , m_searchRequestToken{0}
 {
     auto* layout = new QHBoxLayout(m_widget);
     layout->setContentsMargins({});
 
-    m_search->setPlaceholderText(tr("Search playlist"));
+    m_search->setPlaceholderText(tr("Search songs"));
     m_search->setClearButtonEnabled(true);
+    m_search->setMinimumWidth(180);
     m_search->installEventFilter(this);
 
     m_previous->setToolTip(tr("Previous match"));
@@ -176,12 +178,31 @@ QWidget* PlaylistSearchController::widget() const
 
 bool PlaylistSearchController::isOpen() const
 {
-    return m_widget->isVisible();
+    return m_inline || m_widget->isVisible();
+}
+
+void PlaylistSearchController::setInline(bool enabled)
+{
+    if(m_inline == enabled) {
+        return;
+    }
+
+    m_inline = enabled;
+
+    // 常驻显示时不需要关闭按钮
+    m_close->setVisible(!m_inline);
+
+    if(m_inline) {
+        m_widget->show();
+    }
+    else if(!m_settings->value<Settings::Gui::PlaylistIntegratedSearch>()) {
+        m_widget->hide();
+    }
 }
 
 bool PlaylistSearchController::open()
 {
-    if(!m_settings->value<Settings::Gui::PlaylistIntegratedSearch>()) {
+    if(!m_inline && !m_settings->value<Settings::Gui::PlaylistIntegratedSearch>()) {
         return false;
     }
 
@@ -207,8 +228,10 @@ void PlaylistSearchController::close()
         m_view->selectionModel()->clearSelection();
     }
 
-    m_widget->hide();
-    m_view->setFocus(Qt::ShortcutFocusReason);
+    if(!m_inline) {
+        m_widget->hide();
+        m_view->setFocus(Qt::ShortcutFocusReason);
+    }
 }
 
 void PlaylistSearchController::navigate(int delta)
@@ -289,7 +312,11 @@ void PlaylistSearchController::refreshMatchesIfOpen()
 
 void PlaylistSearchController::updateEnabledState()
 {
-    if(!m_settings->value<Settings::Gui::PlaylistIntegratedSearch>() && isOpen()) {
+    if(m_inline) {
+        return;
+    }
+
+    if(!m_settings->value<Settings::Gui::PlaylistIntegratedSearch>() && m_widget->isVisible()) {
         close();
     }
 }

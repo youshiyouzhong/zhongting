@@ -40,6 +40,7 @@
 #include <QApplication>
 #include <QBrush>
 #include <QCloseEvent>
+#include <QEasingCurve>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
@@ -57,6 +58,7 @@
 #include <QPaintEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QParallelAnimationGroup>
 #include <QPen>
 #include <QPropertyAnimation>
 #include <QRandomGenerator>
@@ -76,12 +78,16 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
+#include <utility>
 
 namespace Fooyin::NowPlaying {
 namespace {
 constexpr int SeekStepMs = 5000;
 constexpr int VolumeStep = 5;
+// Long enough to read as the page folding back into the artwork, short enough not to feel slow
+constexpr int CollapseDurationMs = 320;
 
 constexpr int TrackPanelMinWidth    = 300;
 constexpr int TrackPanelMaxWidth    = 360;
@@ -91,6 +97,47 @@ constexpr int TrackPanelDuration    = 220;
 constexpr int TrackRowHeight        = 56;
 constexpr int TrackListButtonSize   = 44;
 constexpr int TrackListButtonMargin = 38;
+
+/*!
+ * The page's last frame, carried back to the artwork by a frameless overlay.
+ *
+ * The full screen window itself cannot shrink: it is maximised or full screen, and an animated geometry
+ * needs a normal window. Copying the page into an overlay keeps the effect smooth, leaves the main window
+ * visible underneath, and never touches the state of the live window.
+ */
+class CollapseSnapshot : public QWidget
+{
+public:
+    explicit CollapseSnapshot(QPixmap snapshot, QWidget* parent = nullptr)
+        : QWidget{parent, Qt::Tool | Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint}
+        , m_snapshot{std::move(snapshot)}
+    {
+        setAttribute(Qt::WA_TranslucentBackground);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_ShowWithoutActivating);
+    }
+
+    /*! Fades the painted frame. Qt's window opacity does not apply to translucent windows on Windows,
+     *  so the fade is drawn instead of relying on the window itself. */
+    void setContentOpacity(qreal opacity)
+    {
+        m_contentOpacity = opacity;
+        update();
+    }
+
+protected:
+    void paintEvent(QPaintEvent* /*event*/) override
+    {
+        QPainter painter{this};
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+        painter.setOpacity(m_contentOpacity);
+        painter.drawPixmap(rect(), m_snapshot, m_snapshot.rect());
+    }
+
+private:
+    QPixmap m_snapshot;
+    qreal m_contentOpacity{1.0};
+};
 
 /*!
  * Two line list rows: title on top, artist below, duration trailing right.
@@ -1272,6 +1319,7 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_bottomBar{nullptr}
     , m_seeking{false}
     , m_lastVolume{1.0}
+    , m_collapsing{false}
 {
     setObjectName(QStringLiteral("FullScreenNowPlaying"));
     setWindowTitle(QStringLiteral("正在播放"));
@@ -1297,6 +1345,9 @@ FullScreenNowPlaying::~FullScreenNowPlaying() = default;
 
 void FullScreenNowPlaying::showNowPlaying()
 {
+    m_collapsing = false;
+    setWindowOpacity(1.0);
+
     if(!isVisible()) {
         // The player opens maximised: the window keeps its system title bar and buttons
         showMaximized();
@@ -1447,6 +1498,11 @@ void FullScreenNowPlaying::buildUi()
     m_mode->setFixedSize(40, 40);
     m_mode->setCursor(Qt::PointingHandCursor);
     QObject::connect(m_mode, &QToolButton::clicked, this, [this] {
+        if(m_modeMenu && m_modeMenu->isVisible()) {
+            m_modeMenu->close();
+            return;
+        }
+
         if(!m_modeMenu) {
             m_modeMenu = new PlaybackModeMenu{this};
             QObject::connect(m_modeMenu, &PlaybackModeMenu::modeSelected, this,
@@ -1482,7 +1538,10 @@ void FullScreenNowPlaying::buildUi()
     auto* centre = new QHBoxLayout;
     centre->setContentsMargins(0, 0, 0, 0);
     centre->setSpacing(16);
+    // The mode button belongs to the transport group: it sits immediately left of the play button,
+    // where it reads as a sibling of the track skip controls.
     centre->addWidget(m_prev);
+    centre->addWidget(m_mode);
     centre->addWidget(m_playPause);
     centre->addWidget(m_next);
 
@@ -1509,8 +1568,8 @@ void FullScreenNowPlaying::buildUi()
     volumeBox->addWidget(m_volume);
 
     // The output level rides beside the transport instead of out in the right corner, which belongs to
-    // the playlist entry. A spacer as wide as the level cluster on the left keeps the play button dead
-    // on the centre line of the window.
+    // the playlist entry. A spacer as wide as the level cluster on the left counterweights it, keeping
+    // the transport group on the centre line of the window.
     constexpr int VolumeClusterSpacing = 28;
     const int volumeClusterWidth       = 36 + 6 + 110;
 
@@ -1521,7 +1580,6 @@ void FullScreenNowPlaying::buildUi()
     centreRow->addLayout(centre);
     centreRow->addLayout(volumeBox);
 
-    controls->addWidget(m_mode, 0, 0, Qt::AlignLeft | Qt::AlignVCenter);
     controls->addLayout(centreRow, 0, 1, Qt::AlignVCenter);
 
     bottomLayout->addLayout(controls);
@@ -1943,10 +2001,65 @@ void FullScreenNowPlaying::toggleWindowMode()
     }
 }
 
+void FullScreenNowPlaying::setCollapseTargetProvider(std::function<QRect()> provider)
+{
+    m_collapseTargetProvider = std::move(provider);
+}
+
 void FullScreenNowPlaying::exitNowPlaying()
 {
+    if(m_collapsing) {
+        return;
+    }
+
+    const QRect target = m_collapseTargetProvider ? m_collapseTargetProvider() : QRect{};
+
+    if(!isVisible() || target.isNull()) {
+        hide();
+        Q_EMIT closed();
+        return;
+    }
+
+    m_collapsing = true;
+
+    // The live window is maximised or full screen, and neither state can hold an animated geometry, so the
+    // page's last frame is handed to a frameless overlay that is free to shrink and fade.
+    const QRect startRect{mapToGlobal(QPoint{0, 0}), size()};
+    auto* snapshot = new CollapseSnapshot{grab()};
+    snapshot->setGeometry(startRect);
+
+    // The main window comes back first, underneath the still untouched page, so the collapsing overlay
+    // reveals the artwork it is landing on rather than the desktop.
+    Q_EMIT closing();
+    snapshot->show();
+    snapshot->raise();
     hide();
-    Q_EMIT closed();
+
+    auto* shrink = new QPropertyAnimation{snapshot, "geometry", snapshot};
+    shrink->setDuration(CollapseDurationMs);
+    shrink->setStartValue(startRect);
+    shrink->setEndValue(target);
+    shrink->setEasingCurve(QEasingCurve::InCubic);
+
+    auto* fade = new QVariantAnimation{snapshot};
+    fade->setDuration(CollapseDurationMs);
+    fade->setStartValue(1.0);
+    fade->setEndValue(0.0);
+    fade->setEasingCurve(QEasingCurve::InQuad);
+    QObject::connect(fade, &QVariantAnimation::valueChanged, snapshot,
+                     [snapshot](const QVariant& value) { snapshot->setContentOpacity(value.toReal()); });
+
+    auto* group = new QParallelAnimationGroup{snapshot};
+    group->addAnimation(shrink);
+    group->addAnimation(fade);
+
+    QObject::connect(group, &QParallelAnimationGroup::finished, this, [this, snapshot]() {
+        snapshot->deleteLater();
+        m_collapsing = false;
+        Q_EMIT closed();
+    });
+
+    group->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
 void FullScreenNowPlaying::changeVolume(int delta)

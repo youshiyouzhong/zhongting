@@ -25,6 +25,8 @@
 #include <QStringList>
 #include <QWidget>
 
+class QHideEvent;
+
 namespace Fooyin {
 /*!
  * A popup card listing the playback modes, styled as a floating sheet that opens above the button
@@ -56,7 +58,9 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     [[nodiscard]] int rowAt(int y) const;
