@@ -51,6 +51,7 @@
 #include <core/network/remoteioservice.h>
 #include <core/player/playbackhistoryservice.h>
 #include <core/player/playercontroller.h>
+#include <core/playlist/playlist.h>
 #include <core/playlist/playlisthandler.h>
 #include <core/playlist/playlistloader.h>
 #include <core/plugins/coreplugin.h>
@@ -84,6 +85,57 @@ constexpr auto SettingsSaveInterval      = 300000;
 #endif
 
 namespace {
+/*!
+ * Sort key for the library mirror. Entries are grouped by whether an artist tag exists, then ordered
+ * by artist, album, disc track number and title. The parts are compared one by one with a
+ * locale-aware comparison so Chinese artist names follow pinyin order instead of code point order.
+ */
+struct TrackSortKey
+{
+    bool hasArtist{false};
+    QString artist;
+    QString album;
+    QString number;
+    QString title;
+};
+
+TrackSortKey trackSortKey(const Fooyin::Track& track)
+{
+    TrackSortKey key;
+    key.artist    = (track.albumArtist().isEmpty() ? track.artist() : track.albumArtist()).trimmed();
+    key.hasArtist = !key.artist.isEmpty();
+    key.album     = track.album().trimmed();
+
+    const int trackNumber = track.trackNumber().toInt();
+    key.number = trackNumber > 0 ? QStringLiteral("%1").arg(trackNumber, 4, 10, QChar{u'0'}) : QString{};
+
+    // Fall back to the file name so a track without a title still shows something.
+    key.title = track.title().trimmed();
+    if(key.title.isEmpty()) {
+        key.title = track.filename();
+    }
+
+    return key;
+}
+
+int compareTrackKeys(const TrackSortKey& left, const TrackSortKey& right)
+{
+    // Tracks with a known artist come first, untagged ones follow.
+    if(left.hasArtist != right.hasArtist) {
+        return left.hasArtist ? -1 : 1;
+    }
+
+    for(const auto& [lhs, rhs] :
+        {std::pair{left.artist, right.artist}, std::pair{left.album, right.album},
+         std::pair{left.number, right.number}, std::pair{left.title, right.title}}) {
+        if(const int result = QString::localeAwareCompare(lhs, rhs); result != 0) {
+            return result;
+        }
+    }
+
+    return 0;
+}
+
 void registerTypes()
 {
     qRegisterMetaType<Fooyin::Track>("Track");
@@ -224,7 +276,79 @@ void Application::completeStartup()
         m_library, &MusicLibrary::tracksLoaded, this,
         [timer = Timer{}]() { qCInfo(APP) << "Library loaded in" << timer.elapsedFormatted(); },
         Qt::SingleShotConnection);
+    QObject::connect(m_library, &MusicLibrary::tracksLoaded, this,
+                     [this]() { syncAllSongsPlaylist(); }, Qt::SingleShotConnection);
     m_library->loadAllTracks();
+}
+
+/*!
+ * Keeps a playlist holding the whole library, so the app opens with something to play: a first
+ * launch has nothing loaded, and later launches only refresh it when the library gained or lost
+ * tracks. An empty playlist is also made active, which is what the previous/next controls and the
+ * playback queue follow.
+ */
+void Application::syncAllSongsPlaylist()
+{
+    TrackList tracks = m_library->libraryTracks();
+    if(tracks.empty()) {
+        return;
+    }
+
+    // Readable order: tracks with an artist tag lead, ordered by artist in pinyin order, and untagged
+    // files sink to the end rather than opening the list with blank rows.
+    struct SortEntry
+    {
+        Track track;
+        TrackSortKey key;
+    };
+
+    std::vector<SortEntry> entries;
+    entries.reserve(tracks.size());
+    for(const Track& track : tracks) {
+        entries.push_back(SortEntry{track, trackSortKey(track)});
+    }
+
+    std::stable_sort(entries.begin(), entries.end(),
+                     [](const SortEntry& left, const SortEntry& right) {
+                         return compareTrackKeys(left.key, right.key) < 0;
+                     });
+
+    TrackList sortedTracks;
+    sortedTracks.reserve(entries.size());
+    for(auto& entry : entries) {
+        sortedTracks.push_back(std::move(entry.track));
+    }
+
+    tracks = std::move(sortedTracks);
+
+    const QString name = QStringLiteral("全部歌曲");
+    Playlist* playlist  = m_playlistHandler->playlistByName(name);
+
+    if(!playlist) {
+        playlist = m_playlistHandler->createPlaylist(name, tracks);
+    }
+    else if(!playlist->isLocked() && !playlist->isAutoPlaylist()) {
+        // The count alone is not enough: a library that only gained tags keeps the same number of
+        // tracks while the order changes, so the stored order is compared as well.
+        const TrackList& existing = playlist->tracks();
+        const bool sameOrder = existing.size() == tracks.size()
+                            && std::equal(existing.begin(), existing.end(), tracks.begin(),
+                                          [](const Track& left, const Track& right) {
+                                              return left.id() == right.id();
+                                          });
+
+        if(!sameOrder) {
+            m_playlistHandler->replacePlaylistTracks(playlist->id(), tracks);
+        }
+    }
+
+    if(!playlist) {
+        return;
+    }
+
+    // Made active last, so the playlist holds its tracks before the view is attached to it: the view
+    // is built from the playlist contents on the switch, and a late fill would leave it blank.
+    m_playlistHandler->changeActivePlaylist(playlist);
 }
 
 void Application::shutdown()
@@ -730,3 +854,4 @@ void Application::saveDatabaseSettings() const
 } // namespace Fooyin
 
 #include "moc_application.cpp"
+

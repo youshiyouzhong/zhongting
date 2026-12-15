@@ -72,6 +72,15 @@ PlaylistController::PlaylistController(Application* app, QObject* parent)
                      &PlaylistController::handlePlaylistTracksRemoved);
     QObject::connect(m_handler, &PlaylistHandler::playlistRemoved, this, &PlaylistController::handlePlaylistRemoved);
 
+    // Keeps the shown playlist in step with the one being played, so a playlist the core switches to
+    // on its own (the library mirror built at startup) is what the window opens on.
+    QObject::connect(m_handler, &PlaylistHandler::activePlaylistChanged, this, [this](Playlist* playlist) {
+        if(playlist && playlist->id() != currentPlaylistId()) {
+            changeCurrentPlaylist(playlist);
+        }
+    });
+
+
     QObject::connect(m_playerController, &PlayerController::playlistTrackUpdated, this,
                      &PlaylistController::playingTrackChanged);
     QObject::connect(m_playerController, &PlayerController::tracksQueued, this,

@@ -119,6 +119,8 @@ private:
     void startPlaybackQueueSaveTimer();
     void restorePlaybackQueue();
     void finishPlaybackQueueRestore();
+    /** Creates or refreshes the playlist that mirrors the whole library. */
+    void syncAllSongsPlaylist();
     void exportAllPlaylists(bool shutdown);
 
     void loadDatabaseSettings() const;
