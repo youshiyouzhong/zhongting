@@ -19,6 +19,8 @@
 
 #include "lyricscroller.h"
 
+#include "pagecolours.h"
+
 #include <QColor>
 #include <QFontMetrics>
 #include <QMouseEvent>
@@ -175,9 +177,11 @@ void LyricScroller::paintEvent(QPaintEvent* event)
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setRenderHint(QPainter::TextAntialiasing);
 
+    const auto colours = pageColours();
+
     if(m_lines.empty()) {
         painter.setFont(m_inactiveFont);
-        painter.setPen(QColor{255, 255, 255, 150});
+        painter.setPen(withAlpha(colours.text, 150));
         painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无歌词"));
         return;
     }
@@ -190,7 +194,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         }
 
         painter.setFont(m_inactiveFont);
-        painter.setPen(QColor{255, 255, 255, 190});
+        painter.setPen(withAlpha(colours.text, 190));
         painter.drawText(rect().adjusted(HorizontalPadding, HorizontalPadding, -HorizontalPadding,
                                          -HorizontalPadding),
                          Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextWordWrap, text.trimmed());
@@ -228,11 +232,13 @@ void LyricScroller::paintEvent(QPaintEvent* event)
                               static_cast<qreal>(row)};
 
         if(active) {
-            painter.setPen(QColor{0, 0, 0, 120});
+            // The halo separates the singing line from whatever the artwork puts behind it: a dark
+            // shade under a dark theme, the page's own paper tone under a light one.
+            painter.setPen(colours.lightPage() ? withAlpha(colours.window, 150) : QColor{0, 0, 0, 120});
             painter.drawText(textRect.translated(0.0, 1.0), Qt::AlignCenter, text);
         }
 
-        painter.setPen(QColor{255, 255, 255, alpha});
+        painter.setPen(withAlpha(colours.text, alpha));
         painter.drawText(textRect, Qt::AlignCenter, text);
     }
 }

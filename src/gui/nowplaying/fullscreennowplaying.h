@@ -61,6 +61,10 @@ public:
 
     void setCover(const QPixmap& cover);
     void setPlaying(bool playing);
+    void refreshTheme();
+
+    /*! The colour the pressing reads as, taken from the artwork. The page tints its backdrop with it. */
+    [[nodiscard]] QColor accent() const;
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -125,6 +129,8 @@ protected:
 private:
     void buildUi();
     void connectPlayer();
+    void changeEvent(QEvent* event) override;
+    void applyPageTheme();
 
     void currentTrackChanged(const Track& track);
     void playStateChanged(Player::PlayState state);
@@ -162,6 +168,10 @@ private:
 
     [[nodiscard]] QIcon darkIcon(const char* name) const;
     [[nodiscard]] QIcon lightIcon(const char* name) const;
+    /*! Glyph set that reads against the page, which follows the theme rather than a fixed dark page. */
+    [[nodiscard]] QIcon themedIcon(const char* name) const;
+    /*! Glyph set that reads against the accent fill of the play button. */
+    [[nodiscard]] QIcon accentIcon(const char* name) const;
     [[nodiscard]] static QString formatTime(uint64_t ms);
 
     PlayerController* m_playerController;
@@ -173,12 +183,15 @@ private:
     Track m_track;
     QPixmap m_cover;
     QPixmap m_background;
+    bool m_hasArtwork;
 
     TrackList m_libraryTracks;
     Playlist* m_trackListPlaylist;
     QWidget* m_trackListPanel;
+    QLabel* m_trackListTitle;
     QListWidget* m_trackListView;
     QLabel* m_trackListCount;
+    QToolButton* m_trackListClose;
     QPropertyAnimation* m_trackListAnimation;
     bool m_trackListOpen;
     int m_trackListWidth;
