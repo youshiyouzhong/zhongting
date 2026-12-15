@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           version="$(awk '$1 == "VERSION" { print $2; exit }' CMakeLists.txt)${FOOYIN_VERSION_SUFFIX}"
-          echo "name=fooyin-${version}-${{ matrix.arch }}.flatpak" >> "$GITHUB_OUTPUT"
+          echo "name=zhongting-${version}-${{ matrix.arch }}.flatpak" >> "$GITHUB_OUTPUT"
 
       - name: Set version suffix
         if: inputs.version_suffix != ''

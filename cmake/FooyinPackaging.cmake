@@ -1,5 +1,5 @@
-set(CPACK_PACKAGE_NAME "fooyin")
-set(CPACK_PACKAGE_VENDOR "fooyin")
+set(CPACK_PACKAGE_NAME "zhongting")
+set(CPACK_PACKAGE_VENDOR "zhongting")
 set(CPACK_PACKAGE_CONTACT "Luke Taylor <luket@pm.me>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "A customisable music player")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY ${CPACK_PACKAGE_NAME})
@@ -47,7 +47,7 @@ if(WIN32)
     set(CPACK_COMPONENTS_ALL fooyin)
 
     set(CPACK_NSIS_EXECUTABLES_DIRECTORY "${BIN_INSTALL_DIR}")
-    set(CPACK_PACKAGE_INSTALL_DIRECTORY "fooyin")
+    set(CPACK_PACKAGE_INSTALL_DIRECTORY "zhongting")
     set(CPACK_INSTALL_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake/FooyinPostInstall.cmake")
 elseif(APPLE)
     set(CPACK_GENERATOR "DragNDrop")
@@ -146,7 +146,7 @@ if(
         set(sdk_runtime_files "$<TARGET_FILE:fooyin_core>;$<TARGET_FILE:fooyin_gui>;$<TARGET_FILE:fooyin_utils>")
     endif()
     set(FOOYIN_SDK_NAME
-        "fooyin-sdk-${FOOYIN_VERSION}-${sdk_platform}-qt${Qt6Core_VERSION_MAJOR}.${Qt6Core_VERSION_MINOR}"
+        "zhongting-sdk-${FOOYIN_VERSION}-${sdk_platform}-qt${Qt6Core_VERSION_MAJOR}.${Qt6Core_VERSION_MINOR}"
     )
     configure_file(
         "${CMAKE_CURRENT_LIST_DIR}/FooyinSdkPackage.cmake.in"
