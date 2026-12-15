@@ -32,7 +32,7 @@
 #include <cmath>
 
 namespace {
-constexpr double Pi = 3.14159265358979323846;
+constexpr double Pi       = 3.14159265358979323846;
 constexpr int CardWidth   = 236;
 constexpr int RowHeight   = 50;
 constexpr int RowCount    = 4;
@@ -217,8 +217,8 @@ void PlaybackModeMenu::showAbove(QWidget* anchor)
 
     if(const QScreen* screen = anchor->screen()) {
         const QRect available = screen->availableGeometry();
-        x = std::clamp(x, available.left() + 4, available.right() - width() - 4);
-        y = std::max(y, available.top() + 4);
+        x                     = std::clamp(x, available.left() + 4, available.right() - width() - 4);
+        y                     = std::max(y, available.top() + 4);
     }
 
     m_arrowCentre = std::clamp(anchorCentreX - x, CardRadius + 10, width() - CardRadius - 10);
@@ -277,9 +277,8 @@ void PlaybackModeMenu::paintEvent(QPaintEvent* event)
 
         if(row == m_hoverRow) {
             QColor hover = surface;
-            hover = (palette().color(QPalette::Active, QPalette::Window).lightness() < 128)
-                        ? hover.lighter(140)
-                        : hover.darker(104);
+            hover        = (palette().color(QPalette::Active, QPalette::Window).lightness() < 128) ? hover.lighter(140)
+                                                                                                   : hover.darker(104);
             painter.setPen(Qt::NoPen);
             painter.setBrush(hover);
             painter.drawRoundedRect(rowRect, 10.0, 10.0);
@@ -299,17 +298,16 @@ void PlaybackModeMenu::paintEvent(QPaintEvent* event)
         painter.setFont(labelFont);
         painter.setPen(ink);
         painter.drawText(QRectF{static_cast<qreal>(TextLeft), static_cast<qreal>(row * RowHeight),
-                                static_cast<qreal>(width() - TextLeft - TextMargin),
-                                static_cast<qreal>(RowHeight)},
+                                static_cast<qreal>(width() - TextLeft - TextMargin), static_cast<qreal>(RowHeight)},
                          Qt::AlignVCenter | Qt::AlignLeft, m_labels.at(row));
 
         if(row < RowCount - 1) {
             QColor divider = text;
             divider.setAlpha(28);
             painter.setPen(QPen{divider, 1.0});
-            painter.drawLine(QPointF{static_cast<qreal>(TextLeft), static_cast<qreal>((row + 1) * RowHeight)},
-                             QPointF{static_cast<qreal>(width() - TextMargin),
-                                     static_cast<qreal>((row + 1) * RowHeight)});
+            painter.drawLine(
+                QPointF{static_cast<qreal>(TextLeft), static_cast<qreal>((row + 1) * RowHeight)},
+                QPointF{static_cast<qreal>(width() - TextMargin), static_cast<qreal>((row + 1) * RowHeight)});
         }
     }
 }

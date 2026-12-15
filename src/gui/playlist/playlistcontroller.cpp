@@ -80,7 +80,6 @@ PlaylistController::PlaylistController(Application* app, QObject* parent)
         }
     });
 
-
     QObject::connect(m_playerController, &PlayerController::playlistTrackUpdated, this,
                      &PlaylistController::playingTrackChanged);
     QObject::connect(m_playerController, &PlayerController::tracksQueued, this,

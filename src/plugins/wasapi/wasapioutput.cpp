@@ -1030,8 +1030,7 @@ bool WasapiOutput::initDevice()
             QString fallbackName;
             ComPtr<IMMDevice> fallback = findActiveFallbackDevice({}, fallbackName);
             if(fallback) {
-                qCWarning(WASAPI) << "Default output device is not active; using" << fallbackName
-                                  << "instead";
+                qCWarning(WASAPI) << "Default output device is not active; using" << fallbackName << "instead";
                 m_audioDevice = std::move(fallback);
             }
             else {
@@ -1085,8 +1084,7 @@ bool WasapiOutput::initDevice()
             return false;
         }
 
-        qCWarning(WASAPI) << "Failed to initialise audio client on the default device; retrying with"
-                          << fallbackName;
+        qCWarning(WASAPI) << "Failed to initialise audio client on the default device; retrying with" << fallbackName;
 
         resetAudioClientObjects();
         m_audioDevice = std::move(fallback);

@@ -54,7 +54,7 @@ inline QColor pastelWash(const QColor& accent, qreal maxSaturation, qreal value)
     accent.getHsvF(&hue, &saturation, &brightness);
 
     if(hue < 0.0F) {
-        hue         = 0.0F;
+        hue        = 0.0F;
         saturation = 0.0F;
     }
 
@@ -95,10 +95,10 @@ inline PageColours pageColours()
     const QPalette palette = QApplication::palette();
 
     PageColours colours;
-    colours.window    = palette.color(QPalette::Window);
-    colours.text      = palette.color(QPalette::WindowText);
-    colours.accent    = palette.color(QPalette::Highlight);
-    colours.onAccent  = palette.color(QPalette::HighlightedText);
+    colours.window   = palette.color(QPalette::Window);
+    colours.text     = palette.color(QPalette::WindowText);
+    colours.accent   = palette.color(QPalette::Highlight);
+    colours.onAccent = palette.color(QPalette::HighlightedText);
 
     // A theme that leaves text and surface on the same tone has no readable foreground, so settle on
     // plain black or white instead of drawing a ghost.

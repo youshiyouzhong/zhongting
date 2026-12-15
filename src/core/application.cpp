@@ -107,7 +107,7 @@ TrackSortKey trackSortKey(const Fooyin::Track& track)
     key.album     = track.album().trimmed();
 
     const int trackNumber = track.trackNumber().toInt();
-    key.number = trackNumber > 0 ? QStringLiteral("%1").arg(trackNumber, 4, 10, QChar{u'0'}) : QString{};
+    key.number            = trackNumber > 0 ? QStringLiteral("%1").arg(trackNumber, 4, 10, QChar{u'0'}) : QString{};
 
     // Fall back to the file name so a track without a title still shows something.
     key.title = track.title().trimmed();
@@ -125,9 +125,8 @@ int compareTrackKeys(const TrackSortKey& left, const TrackSortKey& right)
         return left.hasArtist ? -1 : 1;
     }
 
-    for(const auto& [lhs, rhs] :
-        {std::pair{left.artist, right.artist}, std::pair{left.album, right.album},
-         std::pair{left.number, right.number}, std::pair{left.title, right.title}}) {
+    for(const auto& [lhs, rhs] : {std::pair{left.artist, right.artist}, std::pair{left.album, right.album},
+                                  std::pair{left.number, right.number}, std::pair{left.title, right.title}}) {
         if(const int result = QString::localeAwareCompare(lhs, rhs); result != 0) {
             return result;
         }
@@ -276,8 +275,8 @@ void Application::completeStartup()
         m_library, &MusicLibrary::tracksLoaded, this,
         [timer = Timer{}]() { qCInfo(APP) << "Library loaded in" << timer.elapsedFormatted(); },
         Qt::SingleShotConnection);
-    QObject::connect(m_library, &MusicLibrary::tracksLoaded, this,
-                     [this]() { syncAllSongsPlaylist(); }, Qt::SingleShotConnection);
+    QObject::connect(
+        m_library, &MusicLibrary::tracksLoaded, this, [this]() { syncAllSongsPlaylist(); }, Qt::SingleShotConnection);
     m_library->loadAllTracks();
 }
 
@@ -308,10 +307,9 @@ void Application::syncAllSongsPlaylist()
         entries.push_back(SortEntry{track, trackSortKey(track)});
     }
 
-    std::stable_sort(entries.begin(), entries.end(),
-                     [](const SortEntry& left, const SortEntry& right) {
-                         return compareTrackKeys(left.key, right.key) < 0;
-                     });
+    std::stable_sort(entries.begin(), entries.end(), [](const SortEntry& left, const SortEntry& right) {
+        return compareTrackKeys(left.key, right.key) < 0;
+    });
 
     TrackList sortedTracks;
     sortedTracks.reserve(entries.size());
@@ -322,7 +320,7 @@ void Application::syncAllSongsPlaylist()
     tracks = std::move(sortedTracks);
 
     const QString name = QStringLiteral("全部歌曲");
-    Playlist* playlist  = m_playlistHandler->playlistByName(name);
+    Playlist* playlist = m_playlistHandler->playlistByName(name);
 
     if(!playlist) {
         playlist = m_playlistHandler->createPlaylist(name, tracks);
@@ -331,11 +329,10 @@ void Application::syncAllSongsPlaylist()
         // The count alone is not enough: a library that only gained tags keeps the same number of
         // tracks while the order changes, so the stored order is compared as well.
         const TrackList& existing = playlist->tracks();
-        const bool sameOrder = existing.size() == tracks.size()
-                            && std::equal(existing.begin(), existing.end(), tracks.begin(),
-                                          [](const Track& left, const Track& right) {
-                                              return left.id() == right.id();
-                                          });
+        const bool sameOrder
+            = existing.size() == tracks.size()
+           && std::equal(existing.begin(), existing.end(), tracks.begin(),
+                         [](const Track& left, const Track& right) { return left.id() == right.id(); });
 
         if(!sameOrder) {
             m_playlistHandler->replacePlaylistTracks(playlist->id(), tracks);
@@ -854,4 +851,3 @@ void Application::saveDatabaseSettings() const
 } // namespace Fooyin
 
 #include "moc_application.cpp"
-

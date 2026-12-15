@@ -54,15 +54,15 @@ QString copyright()
            "<br/>"
            "本程序是自由软件，按 GPL 协议发布，源代码见 %1<br/>"
            "<br/>"
-           "您应当已随程序收到 GNU 通用公共许可证副本，如果没有，请访问 %2"_s
-        .arg(R"(<a href="https://github.com/youshiyouzhong/zhongting">GitHub</a>)"_L1,
-             R"(<a href="http://www.gnu.org/licenses">http://www.gnu.org/licenses</a>)"_L1);
+           "您应当已随程序收到 GNU 通用公共许可证副本，如果没有，请访问 %2"_s.arg(
+               R"(<a href="https://github.com/youshiyouzhong/zhongting">GitHub</a>)"_L1,
+               R"(<a href="http://www.gnu.org/licenses">http://www.gnu.org/licenses</a>)"_L1);
 }
 
 QString qtVersion()
 {
     return u"基于 Qt %1（%2，%3）"_s.arg(QString::fromLatin1(QT_VERSION_STR), compilerVersion(),
-                                       QSysInfo::buildCpuArchitecture());
+                                         QSysInfo::buildCpuArchitecture());
 }
 
 QString description()

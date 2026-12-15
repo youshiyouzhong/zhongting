@@ -142,8 +142,8 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QSaveFile>
-#include <QSignalBlocker>
 #include <QScreen>
+#include <QSignalBlocker>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>

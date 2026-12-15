@@ -62,11 +62,11 @@ LyricScroller::LyricScroller(QWidget* parent)
 
 void LyricScroller::setLyrics(const QVector<LyricLine>& lines, bool synchronised)
 {
-    m_lines          = lines;
-    m_synchronised   = synchronised;
-    m_current        = -1;
-    m_hovered        = -1;
-    m_offset         = 0.0;
+    m_lines        = lines;
+    m_synchronised = synchronised;
+    m_current      = -1;
+    m_hovered      = -1;
+    m_offset       = 0.0;
 
     m_animation->stop();
 
@@ -195,13 +195,12 @@ void LyricScroller::paintEvent(QPaintEvent* event)
 
         painter.setFont(m_inactiveFont);
         painter.setPen(withAlpha(colours.text, 190));
-        painter.drawText(rect().adjusted(HorizontalPadding, HorizontalPadding, -HorizontalPadding,
-                                         -HorizontalPadding),
+        painter.drawText(rect().adjusted(HorizontalPadding, HorizontalPadding, -HorizontalPadding, -HorizontalPadding),
                          Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextWordWrap, text.trimmed());
         return;
     }
 
-    const int row  = rowHeight();
+    const int row      = rowHeight();
     const qreal centre = static_cast<qreal>(height()) / 2.0;
     const int maxWidth = width() - HorizontalPadding * 2;
 
@@ -212,7 +211,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             continue;
         }
 
-        const bool active = i == m_current;
+        const bool active  = i == m_current;
         const int distance = std::abs(i - m_current);
 
         const QFont font = active ? m_activeFont : m_inactiveFont;

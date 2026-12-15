@@ -35,8 +35,10 @@ namespace {
 const QStringList& lyricTags()
 {
     static const QStringList tags{
-        QStringLiteral("LYRICS"),        QStringLiteral("SYNCEDLYRICS"),
-        QStringLiteral("UNSYNCEDLYRICS"), QStringLiteral("UNSYNCED LYRICS"),
+        QStringLiteral("LYRICS"),
+        QStringLiteral("SYNCEDLYRICS"),
+        QStringLiteral("UNSYNCEDLYRICS"),
+        QStringLiteral("UNSYNCED LYRICS"),
     };
     return tags;
 }
@@ -73,8 +75,7 @@ QString readLocalLyrics(const Track& track)
     const QDir dir{info.absolutePath()};
     const QString baseName{info.completeBaseName()};
 
-    const QStringList entries
-        = dir.entryList({QStringLiteral("*.lrc")}, QDir::Files | QDir::Readable, QDir::Name);
+    const QStringList entries = dir.entryList({QStringLiteral("*.lrc")}, QDir::Files | QDir::Readable, QDir::Name);
 
     for(const QString& entry : entries) {
         const QFileInfo candidate{dir.filePath(entry)};
@@ -117,8 +118,7 @@ QString readLyrics(const Track& track)
 
 QVector<LyricLine> parseLyrics(const QString& content)
 {
-    static const QRegularExpression timeRe{
-        QStringLiteral("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]")};
+    static const QRegularExpression timeRe{QStringLiteral("\\[(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?\\]")};
     static const QRegularExpression offsetRe{QStringLiteral("\\[offset:\\s*([+-]?\\d+)\\s*\\]"),
                                              QRegularExpression::CaseInsensitiveOption};
 

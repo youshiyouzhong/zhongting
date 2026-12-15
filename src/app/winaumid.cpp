@@ -11,9 +11,9 @@
 #include <windows.h>
 
 #include <propsys.h>
+#include <propvarutil.h>
 #include <shlobj_core.h>
 #include <wrl/client.h>
-#include <propvarutil.h>
 
 #pragma comment(lib, "propsys.lib")
 #pragma comment(lib, "shell32.lib")
@@ -22,18 +22,14 @@
 // use for, and they collide with the Qt headers on the MSVC toolchain.
 extern "C" __declspec(dllimport) HRESULT __stdcall SetCurrentProcessExplicitAppUserModelID(const wchar_t* appId);
 
-namespace
-{
+namespace {
 constexpr const wchar_t* ApplicationUserModelId = L"zhongting.music.player";
 constexpr const wchar_t* ApplicationDisplayName = L"终听";
 
 const QString DisplayName = QStringLiteral("终听");
 
 // System.AppUserModel.ID, spelled out here so propkey.h (and its initguid.h dependency) stays out.
-const PROPERTYKEY AppUserModelIdKey{
-    {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}},
-     5
-};
+const PROPERTYKEY AppUserModelIdKey{{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
 
 /*!
  * RAII around a short-lived single-threaded COM apartment. The shortcut is built before Qt takes
@@ -44,8 +40,7 @@ class ScopedComApartment
 public:
     ScopedComApartment()
         : m_initialised{SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE))}
-    {
-    }
+    { }
 
     ~ScopedComApartment()
     {
@@ -73,7 +68,7 @@ private:
 void registerDisplayName(const QString& executablePath)
 {
     const QString keyPath = QStringLiteral("HKEY_CURRENT_USER\\Software\\Classes\\AppUserModelId\\")
-                            + QString::fromWCharArray(ApplicationUserModelId);
+                          + QString::fromWCharArray(ApplicationUserModelId);
 
     QSettings settings{keyPath, QSettings::NativeFormat};
     settings.setValue(QStringLiteral("DisplayName"), DisplayName);
@@ -100,9 +95,9 @@ bool ensureStartMenuShortcut(const QString& executablePath)
         return false;
     }
 
-    const auto exePath  = executablePath.toStdWString();
-    const auto lnkPath  = QDir::toNativeSeparators(shortcutPath).toStdWString();
-    const auto workDir  = QFileInfo{executablePath}.absolutePath().toStdWString();
+    const auto exePath = executablePath.toStdWString();
+    const auto lnkPath = QDir::toNativeSeparators(shortcutPath).toStdWString();
+    const auto workDir = QFileInfo{executablePath}.absolutePath().toStdWString();
 
     Microsoft::WRL::ComPtr<IShellLinkW> link;
     HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link));
@@ -173,5 +168,3 @@ void registerWindowsApplicationIdentity(const QString& executablePath)
 
     ensureStartMenuShortcut(executablePath);
 }
-
-

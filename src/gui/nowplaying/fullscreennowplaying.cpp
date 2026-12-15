@@ -43,10 +43,10 @@
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
-#include <QGraphicsDropShadowEffect>
 #include <QFrame>
-#include <QGridLayout>
 #include <QGradient>
+#include <QGraphicsDropShadowEffect>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QImage>
@@ -64,12 +64,12 @@
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStyle>
-#include <QStyledItemDelegate>
 #include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
-#include <QVariantAnimation>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 #include <QWindow>
 
 #include <algorithm>
@@ -80,15 +80,15 @@
 
 namespace Fooyin::NowPlaying {
 namespace {
-constexpr int SeekStepMs         = 5000;
-constexpr int VolumeStep         = 5;
+constexpr int SeekStepMs = 5000;
+constexpr int VolumeStep = 5;
 
-constexpr int TrackPanelMinWidth = 300;
-constexpr int TrackPanelMaxWidth = 360;
-constexpr int TrackPanelShare    = 24; // percent of the window width
-constexpr int TrackPanelInset    = 12;
-constexpr int TrackPanelDuration = 220;
-constexpr int TrackRowHeight     = 56;
+constexpr int TrackPanelMinWidth    = 300;
+constexpr int TrackPanelMaxWidth    = 360;
+constexpr int TrackPanelShare       = 24; // percent of the window width
+constexpr int TrackPanelInset       = 12;
+constexpr int TrackPanelDuration    = 220;
+constexpr int TrackRowHeight        = 56;
 constexpr int TrackListButtonSize   = 44;
 constexpr int TrackListButtonMargin = 38;
 
@@ -142,18 +142,17 @@ public:
         const QFontMetrics titleMetrics{titleFont};
         const QFontMetrics metaMetrics{metaFont};
 
-        const QString duration      = index.data(DurationRole).toString();
-        const int durationWidth     = metaMetrics.horizontalAdvance(duration) + 10;
-        const int textLeft          = row.left() + 12;
-        const int textRight         = row.right() - 12;
-        const int textWidth         = std::max(60, textRight - textLeft - durationWidth);
-        const int textHeight        = titleMetrics.height() + metaMetrics.height() + 2;
-        const int textTop           = row.top() + ((row.height() - textHeight) / 2);
+        const QString duration  = index.data(DurationRole).toString();
+        const int durationWidth = metaMetrics.horizontalAdvance(duration) + 10;
+        const int textLeft      = row.left() + 12;
+        const int textRight     = row.right() - 12;
+        const int textWidth     = std::max(60, textRight - textLeft - durationWidth);
+        const int textHeight    = titleMetrics.height() + metaMetrics.height() + 2;
+        const int textTop       = row.top() + ((row.height() - textHeight) / 2);
 
         painter->setFont(titleFont);
         painter->setPen(withAlpha(colours.text, isPlaying ? 246 : 228));
-        painter->drawText(QRect{textLeft, textTop, textWidth, titleMetrics.height()},
-                          Qt::AlignLeft | Qt::AlignVCenter,
+        painter->drawText(QRect{textLeft, textTop, textWidth, titleMetrics.height()}, Qt::AlignLeft | Qt::AlignVCenter,
                           titleMetrics.elidedText(index.data(Qt::DisplayRole).toString(), Qt::ElideRight, textWidth));
 
         painter->setFont(metaFont);
@@ -234,12 +233,9 @@ QPixmap windowGlyphPixmap(WindowGlyph glyph, int size, const QColor& colour)
         }
         case WindowGlyph::ChevronDown: {
             // A plain chevron: a down arrow with a stem reads as a download button.
-            const QRectF chevron{box.left(), box.top() + (box.height() * 0.16), box.width(),
-                                 box.height() * 0.68};
-            painter.drawLine(QPointF{chevron.left(), chevron.top()},
-                             QPointF{chevron.center().x(), chevron.bottom()});
-            painter.drawLine(QPointF{chevron.center().x(), chevron.bottom()},
-                             QPointF{chevron.right(), chevron.top()});
+            const QRectF chevron{box.left(), box.top() + (box.height() * 0.16), box.width(), box.height() * 0.68};
+            painter.drawLine(QPointF{chevron.left(), chevron.top()}, QPointF{chevron.center().x(), chevron.bottom()});
+            painter.drawLine(QPointF{chevron.center().x(), chevron.bottom()}, QPointF{chevron.right(), chevron.top()});
             break;
         }
     }
@@ -289,8 +285,8 @@ TurntableGeometry turntableGeometry(const QRectF& area)
     geometry.plateSide   = side * 0.90;
     geometry.plateRadius = geometry.plateSide * 0.052;
     geometry.plate       = QRectF{area.center().x() - (geometry.plateSide / 2.0),
-                                  area.center().y() - (geometry.plateSide / 2.0) + (side * 0.028),
-                                  geometry.plateSide, geometry.plateSide};
+                                  area.center().y() - (geometry.plateSide / 2.0) + (side * 0.028), geometry.plateSide,
+                                  geometry.plateSide};
 
     // The glass panel is inset into the bezel, which is what gives the deck a visible edge. The inset
     // is wide enough that the bezel reads as a solid machined ring, not as a second outline.
@@ -303,7 +299,7 @@ TurntableGeometry turntableGeometry(const QRectF& area)
     geometry.discRadius    = geometry.discDia / 2.0;
     geometry.discCenter    = geometry.platterCenter;
     // The artwork covers most of the pressing, so the whole record visibly turns.
-    geometry.labelDia      = geometry.discDia * 0.70;
+    geometry.labelDia = geometry.discDia * 0.70;
 
     return geometry;
 }
@@ -335,7 +331,7 @@ QPointF tonearmTarget(const TurntableGeometry& geometry)
     // The pickup rests in the lower right of the pressing. With the pivot high on the right of the
     // deck, that is the spot where the beam still runs almost along the groove the record drags past
     // it, so the head follows the surface instead of bracing into the oncoming grooves.
-    constexpr qreal Pi = 3.14159265358979323846;
+    constexpr qreal Pi       = 3.14159265358979323846;
     const qreal contactAngle = (25.0 * Pi) / 180.0;
 
     return QPointF{geometry.discCenter.x() + (grooveMid * std::cos(contactAngle)),
@@ -417,9 +413,9 @@ void Turntable::setCover(const QPixmap& cover)
 {
     m_cover = cover;
     refreshAccent();
-    m_plateCache   = QPixmap{};
-    m_recordCache  = QPixmap{};
-    m_recordSide   = 0.0;
+    m_plateCache  = QPixmap{};
+    m_recordCache = QPixmap{};
+    m_recordSide  = 0.0;
     update();
 }
 
@@ -551,7 +547,8 @@ void Turntable::refreshAccent()
 
     if(chromaticPixels < (neutralPixels * 0.9)) {
         // Pale artwork: the rim takes its gentle tint instead of the hue of whatever sits on it.
-        accent = QColor::fromRgbF(neutralRed / neutralWeight, neutralGreen / neutralWeight, neutralBlue / neutralWeight);
+        accent
+            = QColor::fromRgbF(neutralRed / neutralWeight, neutralGreen / neutralWeight, neutralBlue / neutralWeight);
 
         float hue{0.0F};
         float saturation{0.0F};
@@ -604,7 +601,8 @@ void Turntable::buildPlateCache()
     const qreal dpr          = devicePixelRatioF();
     const QSizeF logicalSize = size();
 
-    m_plateCache = QPixmap{QSize{static_cast<int>(logicalSize.width() * dpr), static_cast<int>(logicalSize.height() * dpr)}};
+    m_plateCache
+        = QPixmap{QSize{static_cast<int>(logicalSize.width() * dpr), static_cast<int>(logicalSize.height() * dpr)}};
     m_plateCache.setDevicePixelRatio(dpr);
     m_plateCache.fill(Qt::transparent);
 
@@ -746,8 +744,8 @@ void Turntable::buildPlateCache()
     // Edge of the pressing, painted in the colour family of the artwork: a soft halo, the ring
     // itself, and a thin lit line so the rim reads as part of the record rather than the platter.
     const QColor bandTone = light ? pastelWash(accent, 0.55, 0.905) : accent;
-    painter.setPen(QPen{QColor{bandTone.red(), bandTone.green(), bandTone.blue(), light ? 90 : 46},
-                        std::max(6.0, side * 0.0130)});
+    painter.setPen(
+        QPen{QColor{bandTone.red(), bandTone.green(), bandTone.blue(), light ? 90 : 46}, std::max(6.0, side * 0.0130)});
     painter.drawEllipse(spindle, radius * 0.945, radius * 0.945);
     painter.setPen(QPen{QColor{bandTone.red(), bandTone.green(), bandTone.blue(), light ? 150 : 190},
                         std::max(2.2, side * 0.0046)});
@@ -853,10 +851,10 @@ void Turntable::buildRecordCache()
         const qreal dist  = (0.10 + (0.86 * std::sqrt(rng.generateDouble()))) * discR;
         const qreal size  = discR * (0.05 + (0.15 * rng.generateDouble()));
         const QPointF at{std::cos(angle) * dist, std::sin(angle) * dist};
-        const bool lighter  = rng.bounded(100) < 55;
-        const QColor tint   = light ? (lighter ? QColor{255, 255, 255} : accent)
-                                    : (lighter ? accent.lighter(196) : QColor{0, 0, 0});
-        const int alpha     = (light ? 7 : 11) + static_cast<int>(rng.generateDouble() * (light ? 13 : 20));
+        const bool lighter = rng.bounded(100) < 55;
+        const QColor tint
+            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? accent.lighter(196) : QColor{0, 0, 0});
+        const int alpha = (light ? 7 : 11) + static_cast<int>(rng.generateDouble() * (light ? 13 : 20));
 
         QRadialGradient spot{at, size};
         spot.setColorAt(0.0, QColor{tint.red(), tint.green(), tint.blue(), lighter ? alpha : alpha + 5});
@@ -873,7 +871,8 @@ void Turntable::buildRecordCache()
         const int alpha    = 9 + static_cast<int>(rng.generateDouble() * 22);
         const bool lighter = rng.bounded(100) < 60;
 
-        const QColor speckTint = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? QColor{255, 255, 255} : QColor{0, 0, 0});
+        const QColor speckTint
+            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? QColor{255, 255, 255} : QColor{0, 0, 0});
         painter.setPen(QPen{QColor{speckTint.red(), speckTint.green(), speckTint.blue(), alpha}, 1.0});
         painter.drawPoint(at);
     }
@@ -881,13 +880,13 @@ void Turntable::buildRecordCache()
     // Sleeve scuffs: short arcs left by handling the record. They are sparse and off centre, so the
     // surface visibly sweeps past as the disc turns.
     for(int scuff{0}; scuff < 16; ++scuff) {
-        const qreal rad   = discR * (0.30 + (0.66 * rng.generateDouble()));
-        const qreal begin = rng.generateDouble() * 360.0;
-        const qreal span  = 16.0 + (rng.generateDouble() * 62.0);
-        const int alpha   = 26 + static_cast<int>(rng.generateDouble() * 30);
+        const qreal rad    = discR * (0.30 + (0.66 * rng.generateDouble()));
+        const qreal begin  = rng.generateDouble() * 360.0;
+        const qreal span   = 16.0 + (rng.generateDouble() * 62.0);
+        const int alpha    = 26 + static_cast<int>(rng.generateDouble() * 30);
         const bool lighter = rng.bounded(100) < 70;
-        const QColor tint  = light ? (lighter ? QColor{255, 255, 255} : accent)
-                                   : (lighter ? accent.lighter(205) : QColor{0, 0, 0});
+        const QColor tint
+            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? accent.lighter(205) : QColor{0, 0, 0});
 
         painter.setPen(QPen{QColor{tint.red(), tint.green(), tint.blue(), alpha},
                             std::max(1.0, side * (0.0016 + (rng.generateDouble() * 0.0022)))});
@@ -915,8 +914,8 @@ void Turntable::buildRecordCache()
         const qreal t = (grooveRadius - grooveStart) / (grooveEnd - grooveStart);
 
         painter.setPen(QPen{QColor{grooveTint.red(), grooveTint.green(), grooveTint.blue(),
-                                  (grooveIndex % 3 == 0) ? (light ? 18 : 22) : (light ? 10 : 12)},
-                           1.0});
+                                   (grooveIndex % 3 == 0) ? (light ? 18 : 22) : (light ? 10 : 12)},
+                            1.0});
         painter.drawEllipse(QPointF{0.0, 0.0}, grooveRadius, grooveRadius);
         grooveRadius += geometry.discDia * (0.0125 - (0.0070 * t));
     }
@@ -934,9 +933,9 @@ void Turntable::buildRecordCache()
     painter.drawArc(discRect.adjusted(1.2, 1.2, -1.2, -1.2), 92 * 16, 84 * 16);
 
     // ...a lit run of the pressed edge, so the rim itself is seen to travel as the record turns...
-    painter.setPen(QPen{QColor{accent.lighter(185).red(), accent.lighter(185).green(), accent.lighter(185).blue(),
-                               light ? 110 : 150},
-                        std::max(2.4, side * 0.0050)});
+    painter.setPen(QPen{
+        QColor{accent.lighter(185).red(), accent.lighter(185).green(), accent.lighter(185).blue(), light ? 110 : 150},
+        std::max(2.4, side * 0.0050)});
     painter.drawArc(discRect.adjusted(1.0, 1.0, -1.0, -1.0), 318 * 16, 34 * 16);
 
     // ...its fine press marks, clustered in one window rather than spread evenly...
@@ -1000,9 +999,9 @@ void Turntable::paintEvent(QPaintEvent* event)
     // underneath is what makes the turning read as a solid object rather than a decal. A white pressing
     // takes white light, so under a light page the sweep is the room itself and not the artwork tint.
     {
-        const qreal discR = geometry.discRadius;
+        const qreal discR   = geometry.discRadius;
         const QColor accent = m_accent;
-        const bool light = pageColours().lightPage();
+        const bool light    = pageColours().lightPage();
         QPainterPath discClip;
         discClip.addEllipse(center, discR, discR);
 
@@ -1071,9 +1070,9 @@ void Turntable::paintEvent(QPaintEvent* event)
         painter.setClipPath(labelPath);
         painter.translate(center);
         painter.rotate(m_angle);
-        painter.drawPixmap(QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia,
-                                  geometry.labelDia},
-                           m_cover, sourceRect);
+        painter.drawPixmap(
+            QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia, geometry.labelDia}, m_cover,
+            sourceRect);
         painter.restore();
     }
 
@@ -1103,12 +1102,12 @@ void Turntable::paintEvent(QPaintEvent* event)
     const QPointF hub    = tonearmHub(geometry);
     const QPointF target = tonearmTarget(geometry);
 
-    constexpr qreal Pi     = 3.14159265358979323846;
-    const qreal playAngle  = std::atan2(target.y() - hub.y(), target.x() - hub.x());
+    constexpr qreal Pi    = 3.14159265358979323846;
+    const qreal playAngle = std::atan2(target.y() - hub.y(), target.x() - hub.x());
     // Rest position: straight down, parallel to the right edge of the deck, so the head clears the pressing.
-    const qreal parkAngle  = Pi / 2.0;
-    const qreal armAngle   = parkAngle + ((playAngle - parkAngle) * m_armDrop);
-    const qreal armLength  = std::hypot(target.x() - hub.x(), target.y() - hub.y());
+    const qreal parkAngle = Pi / 2.0;
+    const qreal armAngle  = parkAngle + ((playAngle - parkAngle) * m_armDrop);
+    const qreal armLength = std::hypot(target.x() - hub.x(), target.y() - hub.y());
 
     const QPointF armDir{std::cos(armAngle), std::sin(armAngle)};
     const QPointF armNormal{-armDir.y(), armDir.x()};
@@ -1135,8 +1134,8 @@ void Turntable::paintEvent(QPaintEvent* event)
         backRoom = std::min(backRoom, (geometry.panel.top() + edgeGuard - hub.y()) / backDir.y());
     }
 
-    const qreal backLength = std::clamp(armLength * 0.22, side * 0.020,
-                                        std::max(side * 0.020, backRoom - weightLength));
+    const qreal backLength
+        = std::clamp(armLength * 0.22, side * 0.020, std::max(side * 0.020, backRoom - weightLength));
     const QPointF backEnd{hub.x() + (backLength * backDir.x()), hub.y() + (backLength * backDir.y())};
     const qreal tubeWidth = std::max(2.0, side * 0.0062);
 
@@ -1168,7 +1167,7 @@ void Turntable::paintEvent(QPaintEvent* event)
     painter.translate(backEnd);
     painter.rotate(armAngle * 180.0 / Pi);
 
-    const qreal weightWidth  = side * 0.028;
+    const qreal weightWidth = side * 0.028;
     QLinearGradient weightGradient{QPointF{0.0, -weightWidth / 2.0}, QPointF{0.0, weightWidth / 2.0}};
     weightGradient.setColorAt(0.00, beamColor.lighter(104));
     weightGradient.setColorAt(0.30, beamColor.darker(128));
@@ -1369,13 +1368,11 @@ void FullScreenNowPlaying::buildUi()
     m_title->setFont(titleFont);
     m_title->setAlignment(Qt::AlignHCenter);
 
-
     // Artist and album share one line, so the heading takes two rows instead of three and the lyrics
     // sit right below it instead of a screenful away.
     m_meta = new QLabel{this};
     m_meta->setFont(metaFont);
     m_meta->setAlignment(Qt::AlignHCenter);
-
 
     right->addWidget(m_title, 0, Qt::AlignHCenter);
     right->addWidget(m_meta, 0, Qt::AlignHCenter);
@@ -1515,7 +1512,7 @@ void FullScreenNowPlaying::buildUi()
     // the playlist entry. A spacer as wide as the level cluster on the left keeps the play button dead
     // on the centre line of the window.
     constexpr int VolumeClusterSpacing = 28;
-    const int volumeClusterWidth        = 36 + 6 + 110;
+    const int volumeClusterWidth       = 36 + 6 + 110;
 
     auto* centreRow = new QHBoxLayout;
     centreRow->setContentsMargins(0, 0, 0, 0);
@@ -1581,20 +1578,20 @@ void FullScreenNowPlaying::applyPageTheme()
             .arg(alpha);
     };
 
-    const QString hoverFill    = rgba(colours.text, 22);
-    const QString pressFill    = rgba(colours.text, 42);
-    const QString accentFill   = rgba(colours.accent, 255);
-    const QString accentHover  = rgba(colours.accent, 236);
-    const QString chipFill     = rgba(colours.text, 30);
-    const QString chipHover    = rgba(colours.text, 52);
-    const QString chipPress    = rgba(colours.text, 74);
-    const QString grooveFill   = rgba(colours.text, 48);
+    const QString hoverFill   = rgba(colours.text, 22);
+    const QString pressFill   = rgba(colours.text, 42);
+    const QString accentFill  = rgba(colours.accent, 255);
+    const QString accentHover = rgba(colours.accent, 236);
+    const QString chipFill    = rgba(colours.text, 30);
+    const QString chipHover   = rgba(colours.text, 52);
+    const QString chipPress   = rgba(colours.text, 74);
+    const QString grooveFill  = rgba(colours.text, 48);
     // The drawer sits on the artwork rather than on the theme: a pale wash of the cover tone on a light
     // page, a deep tint of the same tone on a dark one, so it changes with the album like the page does.
     const QColor artworkTone = (m_turntable != nullptr) ? m_turntable->accent() : colours.accent;
-    const QColor panelTone   = colours.lightPage() ? pastelWash(artworkTone, 0.24, 0.982)
-                                                   : pastelWash(artworkTone, 0.30, 0.215);
-    const QString panelFill  = rgba(panelTone, colours.lightPage() ? 244 : 232);
+    const QColor panelTone
+        = colours.lightPage() ? pastelWash(artworkTone, 0.24, 0.982) : pastelWash(artworkTone, 0.30, 0.215);
+    const QString panelFill    = rgba(panelTone, colours.lightPage() ? 244 : 232);
     const QString panelLine    = rgba(colours.text, 34);
     const QString scrollHandle = rgba(colours.text, 58);
     const QString scrollHover  = rgba(colours.text, 96);
@@ -1605,8 +1602,8 @@ void FullScreenNowPlaying::applyPageTheme()
     style += QStringLiteral("QToolButton#playPause { background: %1; border-radius: 32px; }").arg(accentFill);
     style += QStringLiteral("QToolButton#playPause:hover { background: %1; border-radius: 32px; }").arg(accentHover);
     style += QStringLiteral("QToolButton#trackListButton { background: %1; border-radius: 22px; }").arg(chipFill);
-    style += QStringLiteral("QToolButton#trackListButton:hover { background: %1; border-radius: 22px; }")
-                 .arg(chipHover);
+    style
+        += QStringLiteral("QToolButton#trackListButton:hover { background: %1; border-radius: 22px; }").arg(chipHover);
     style += QStringLiteral("QToolButton#trackListButton:pressed { background: %1; border-radius: 22px; }")
                  .arg(chipPress);
     style += QStringLiteral("QSlider::groove:horizontal { height: 4px; background: %1; border-radius: 2px; }")
@@ -1624,11 +1621,10 @@ void FullScreenNowPlaying::applyPageTheme()
     m_total->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 150)));
 
     if(m_trackListPanel) {
-        QString panelStyle{
-            QStringLiteral("QWidget#trackListPanel { background-color: %1; border: 1px solid %2;"
-                           " border-radius: 20px; }")
-                .arg(panelFill)
-                .arg(panelLine)};
+        QString panelStyle{QStringLiteral("QWidget#trackListPanel { background-color: %1; border: 1px solid %2;"
+                                          " border-radius: 20px; }")
+                               .arg(panelFill)
+                               .arg(panelLine)};
         panelStyle += QStringLiteral("QLabel { background: transparent; }");
         panelStyle += QStringLiteral("QListWidget { background: transparent; border: none; outline: none;"
                                      " border-radius: 0 0 20px 20px; }");
@@ -1676,11 +1672,10 @@ void FullScreenNowPlaying::connectPlayer()
 {
     QObject::connect(m_playerController, &PlayerController::currentTrackChanged, this,
                      &FullScreenNowPlaying::currentTrackChanged);
-    QObject::connect(m_playerController, &PlayerController::currentTrackUpdated, this,
-                     [this](const Track&) {
-                         updateTrackInfo();
-                         loadCover();
-                     });
+    QObject::connect(m_playerController, &PlayerController::currentTrackUpdated, this, [this](const Track&) {
+        updateTrackInfo();
+        loadCover();
+    });
     QObject::connect(m_playerController, &PlayerController::playStateChanged, this,
                      &FullScreenNowPlaying::playStateChanged);
     QObject::connect(m_playerController, &PlayerController::positionChanged, this,
@@ -1691,8 +1686,7 @@ void FullScreenNowPlaying::connectPlayer()
     QObject::connect(m_coverProvider, &CoverProvider::coverAdded, this, &FullScreenNowPlaying::coverAdded,
                      Qt::QueuedConnection);
 
-    m_settings->subscribe<Settings::Core::OutputVolume>(this,
-                                                       [this](double volume) { outputVolumeChanged(volume); });
+    m_settings->subscribe<Settings::Core::OutputVolume>(this, [this](double volume) { outputVolumeChanged(volume); });
     m_settings->subscribe<Settings::Core::VolumeControlEnabled>(this, [this](bool enabled) {
         m_volume->setVisible(enabled);
         m_volumeIcon->setVisible(enabled);
@@ -1745,15 +1739,15 @@ void FullScreenNowPlaying::coverAdded(const Track& track)
 void FullScreenNowPlaying::updateTrackInfo()
 {
     if(!m_track.isValid()) {
-        m_titleText  = QStringLiteral("暂无播放");
+        m_titleText = QStringLiteral("暂无播放");
         m_artistText.clear();
         m_albumText.clear();
     }
     else {
         const QString title = m_track.title();
-        m_titleText        = title.isEmpty() ? QFileInfo{m_track.filepath()}.completeBaseName() : title;
-        m_artistText       = m_track.artist();
-        m_albumText        = m_track.album();
+        m_titleText         = title.isEmpty() ? QFileInfo{m_track.filepath()}.completeBaseName() : title;
+        m_artistText        = m_track.artist();
+        m_albumText         = m_track.album();
     }
 
     updateMetadataLabels();
@@ -1840,8 +1834,8 @@ void FullScreenNowPlaying::outputVolumeChanged(double volume)
 
 void FullScreenNowPlaying::updateVolumeIcon()
 {
-    const double volume   = m_settings->value<Settings::Core::OutputVolume>();
-    const char* iconName  = Constants::Icons::VolumeHigh;
+    const double volume  = m_settings->value<Settings::Core::OutputVolume>();
+    const char* iconName = Constants::Icons::VolumeHigh;
 
     if(volume <= 0.001) {
         iconName = Constants::Icons::VolumeMute;
@@ -1869,7 +1863,7 @@ void FullScreenNowPlaying::updateSeekRange()
 void FullScreenNowPlaying::loadCover()
 {
     if(!m_track.isValid()) {
-        m_cover = QPixmap{};
+        m_cover      = QPixmap{};
         m_hasArtwork = false;
         m_turntable->setCover(m_cover);
         m_background = QPixmap{};
@@ -1883,8 +1877,7 @@ void FullScreenNowPlaying::loadCover()
     // and the page must not sample that stock image for its colours. Compare against the placeholder so
     // the flag is right either way.
     const QPixmap placeholder = m_coverProvider->placeholderCover(Track::Cover::Front);
-    m_hasArtwork = !cover.isNull()
-                   && (placeholder.isNull() || cover.cacheKey() != placeholder.cacheKey());
+    m_hasArtwork              = !cover.isNull() && (placeholder.isNull() || cover.cacheKey() != placeholder.cacheKey());
 
     if(cover.isNull()) {
         cover = placeholder;
@@ -1906,7 +1899,7 @@ void FullScreenNowPlaying::loadCover()
 
 void FullScreenNowPlaying::loadLyrics()
 {
-    const QString content        = readLyrics(m_track);
+    const QString content          = readLyrics(m_track);
     const QVector<LyricLine> lines = parseLyrics(content);
 
     m_lyrics->setLyrics(lines, isSynchronised(lines));
@@ -1921,12 +1914,11 @@ void FullScreenNowPlaying::refreshBackground()
     }
 
     // Downscale hard, then scale back up: the result is a cheap gaussian-ish blur without a filter.
-    const QImage blurred
-        = m_cover.toImage().scaled(26, 26, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+    const QImage blurred = m_cover.toImage().scaled(26, 26, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
 
     const QSize target{width(), height()};
-    const QPixmap scaled = QPixmap::fromImage(blurred.scaled(target, Qt::KeepAspectRatioByExpanding,
-                                                             Qt::SmoothTransformation));
+    const QPixmap scaled
+        = QPixmap::fromImage(blurred.scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
 
     const int x = (scaled.width() - target.width()) / 2;
     const int y = (scaled.height() - target.height()) / 2;
@@ -2106,7 +2098,8 @@ void FullScreenNowPlaying::updatePlayingRow()
 
     for(int row = 0; row < m_trackListView->count(); ++row) {
         auto* item = m_trackListView->item(row);
-        const bool isPlaying = !currentFile.isEmpty() && item->data(TrackRowDelegate::FilepathRole).toString() == currentFile;
+        const bool isPlaying
+            = !currentFile.isEmpty() && item->data(TrackRowDelegate::FilepathRole).toString() == currentFile;
 
         if(item->data(TrackRowDelegate::PlayingRole).toBool() != isPlaying) {
             item->setData(TrackRowDelegate::PlayingRole, isPlaying);
@@ -2130,9 +2123,9 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
         refreshTrackList();
     }
 
-    const int panelWidth = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
+    const int panelWidth  = std::clamp(width() * TrackPanelShare / 100, TrackPanelMinWidth, TrackPanelMaxWidth);
     const int panelHeight = std::max(240, height() - (TrackPanelInset * 2));
-    m_trackListWidth = panelWidth;
+    m_trackListWidth      = panelWidth;
     m_trackListPanel->setFixedSize(panelWidth, panelHeight);
     m_trackListPanel->raise();
 
@@ -2147,9 +2140,9 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
         }
     }
 
-    const int openX    = width() - panelWidth - TrackPanelInset;
-    const int targetX  = open ? openX : width();
-    const int panelY   = TrackPanelInset;
+    const int openX   = width() - panelWidth - TrackPanelInset;
+    const int targetX = open ? openX : width();
+    const int panelY  = TrackPanelInset;
 
     m_trackListOpen = open;
 
@@ -2211,14 +2204,12 @@ void FullScreenNowPlaying::playTrackAt(int row)
     bool needsRebuild{true};
     if(m_trackListPlaylist) {
         const TrackList& held = m_trackListPlaylist->tracks();
-        needsRebuild
-            = static_cast<int>(held.size()) != static_cast<int>(m_libraryTracks.size())
-              || (!held.empty() && held.front().uniqueFilepath() != m_libraryTracks.front().uniqueFilepath());
+        needsRebuild          = static_cast<int>(held.size()) != static_cast<int>(m_libraryTracks.size())
+                             || (!held.empty() && held.front().uniqueFilepath() != m_libraryTracks.front().uniqueFilepath());
     }
 
     if(needsRebuild) {
-        m_trackListPlaylist
-            = m_playlistHandler->createTempPlaylist(QStringLiteral("全屏播放页列表"), m_libraryTracks);
+        m_trackListPlaylist = m_playlistHandler->createTempPlaylist(QStringLiteral("全屏播放页列表"), m_libraryTracks);
     }
 
     if(!m_trackListPlaylist) {
@@ -2231,8 +2222,7 @@ void FullScreenNowPlaying::playTrackAt(int row)
 
 QIcon FullScreenNowPlaying::darkIcon(const char* name) const
 {
-    const QIcon icon{
-        QStringLiteral(":/icons/dark/scalable/actions/%1.svg").arg(QString::fromLatin1(name))};
+    const QIcon icon{QStringLiteral(":/icons/dark/scalable/actions/%1.svg").arg(QString::fromLatin1(name))};
 
     if(!icon.isNull()) {
         return icon;
@@ -2243,8 +2233,7 @@ QIcon FullScreenNowPlaying::darkIcon(const char* name) const
 
 QIcon FullScreenNowPlaying::lightIcon(const char* name) const
 {
-    const QIcon icon{
-        QStringLiteral(":/icons/light/scalable/actions/%1.svg").arg(QString::fromLatin1(name))};
+    const QIcon icon{QStringLiteral(":/icons/light/scalable/actions/%1.svg").arg(QString::fromLatin1(name))};
 
     if(!icon.isNull()) {
         return icon;

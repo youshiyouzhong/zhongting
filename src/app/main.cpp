@@ -135,7 +135,7 @@ void migrateLegacyApplicationDirectories()
 {
     const QString legacyName = QStringLiteral("fooyin");
     const std::array<QStandardPaths::StandardLocation, 2> rootTypes{QStandardPaths::AppConfigLocation,
-                                                                   QStandardPaths::AppDataLocation};
+                                                                    QStandardPaths::AppDataLocation};
 
     for(const auto rootType : rootTypes) {
         const QString current = QStandardPaths::writableLocation(rootType);

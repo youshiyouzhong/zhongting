@@ -555,10 +555,10 @@ QString repairLegacyTagText(const QString& text)
                 ++ideographs;
                 continue;
             }
-            if((code >= 0x3400 && code <= 0x4DBF)      // CJK extension A
-               || (code >= 0x3000 && code <= 0x303F)   // CJK punctuation
-               || (code >= 0xFF00 && code <= 0xFFEF)   // fullwidth forms
-               || (code >= 0x2E80 && code <= 0x2EFF)   // radicals
+            if((code >= 0x3400 && code <= 0x4DBF)    // CJK extension A
+               || (code >= 0x3000 && code <= 0x303F) // CJK punctuation
+               || (code >= 0xFF00 && code <= 0xFFEF) // fullwidth forms
+               || (code >= 0x2E80 && code <= 0x2EFF) // radicals
                || code == 0x00B7 || code == 0x2018 || code == 0x2019 || code == 0x201C || code == 0x201D) {
                 continue;
             }

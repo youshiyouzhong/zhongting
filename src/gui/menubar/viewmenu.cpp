@@ -118,8 +118,7 @@ ViewMenu::ViewMenu(ActionManager* actionManager, SettingsManager* settings, QObj
 
     auto* fullScreenPlayer = new QAction(tr("Full screen pla&yer"), this);
     fullScreenPlayer->setStatusTip(tr("Open the full screen now playing window"));
-    auto* fullScreenPlayerCmd
-        = m_actionManager->registerAction(fullScreenPlayer, Constants::Actions::FullScreenPlayer);
+    auto* fullScreenPlayerCmd = m_actionManager->registerAction(fullScreenPlayer, Constants::Actions::FullScreenPlayer);
     fullScreenPlayerCmd->setCategories(viewCategory);
     fullScreenPlayerCmd->setDefaultShortcut(QKeySequence{Qt::CTRL | Qt::SHIFT | Qt::Key_F});
     viewMenu->addAction(fullScreenPlayerCmd, Actions::Groups::Three);

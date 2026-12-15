@@ -96,7 +96,7 @@ private:
     ComPtr<IMMDevice> findActiveFallbackDevice(const QString& excludeId, QString& nameOut) const;
     void resetAudioClientObjects();
     void logEndpointVolumeState();
-        static DWORD channelMaskForFormat(const AudioFormat& format);
+    static DWORD channelMaskForFormat(const AudioFormat& format);
     static WAVEFORMATEXTENSIBLE createWaveFormat(const AudioFormat& format);
 
     AudioFormat m_format;
@@ -146,7 +146,6 @@ private:
     PushProgress m_pushProgress;
 
     std::atomic<bool> m_initialised;
-
 
     WAVEFORMATEXTENSIBLE m_waveFormat;
 };
