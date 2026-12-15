@@ -45,9 +45,9 @@ VERSION="${FOOYIN_APPIMAGE_VERSION:-$VERSION${FOOYIN_VERSION_SUFFIX:-}}"
 ARCH="$APPIMAGE_ARCH"
 OUTPATH="$OUTPUT_DIR"
 OUTNAME="zhongting-$VERSION-$ARCH.AppImage"
-DESKTOP=/usr/share/applications/org.fooyin.fooyin.desktop
-ICON=/usr/share/icons/hicolor/256x256/apps/org.fooyin.fooyin.png
-UPDATE_REPOSITORY="${GITHUB_REPOSITORY:-fooyin/fooyin}"
+DESKTOP=/usr/share/applications/org.zhongting.zhongting.desktop
+ICON=/usr/share/icons/hicolor/256x256/apps/org.zhongting.zhongting.png
+UPDATE_REPOSITORY="${GITHUB_REPOSITORY:-youshiyouzhong/zhongting}"
 UPDATE_CHANNEL="${FOOYIN_APPIMAGE_UPDATE_CHANNEL:-latest}"
 UPINFO="gh-releases-zsync|${UPDATE_REPOSITORY%/*}|${UPDATE_REPOSITORY#*/}|$UPDATE_CHANNEL|zhongting-*-$ARCH.AppImage.zsync"
 
