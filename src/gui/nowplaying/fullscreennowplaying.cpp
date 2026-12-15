@@ -97,6 +97,8 @@ constexpr int TrackPanelDuration    = 220;
 constexpr int TrackRowHeight        = 56;
 constexpr int TrackListButtonSize   = 44;
 constexpr int TrackListButtonMargin = 38;
+constexpr int TransportButtonSize   = 48;
+constexpr int TransportSpacing      = 16;
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -1494,8 +1496,8 @@ void FullScreenNowPlaying::buildUi()
     controls->setColumnStretch(2, 1);
 
     m_mode = new QToolButton{this};
-    m_mode->setIconSize(QSize{20, 20});
-    m_mode->setFixedSize(40, 40);
+    m_mode->setIconSize(QSize{26, 26});
+    m_mode->setFixedSize(TransportButtonSize, TransportButtonSize);
     m_mode->setCursor(Qt::PointingHandCursor);
     QObject::connect(m_mode, &QToolButton::clicked, this, [this] {
         if(m_modeMenu && m_modeMenu->isVisible()) {
@@ -1515,7 +1517,7 @@ void FullScreenNowPlaying::buildUi()
     m_prev = new QToolButton{this};
     m_prev->setIcon(themedIcon(Constants::Icons::Prev));
     m_prev->setIconSize(QSize{26, 26});
-    m_prev->setFixedSize(48, 48);
+    m_prev->setFixedSize(TransportButtonSize, TransportButtonSize);
     m_prev->setCursor(Qt::PointingHandCursor);
     m_prev->setToolTip(QStringLiteral("上一首"));
     QObject::connect(m_prev, &QToolButton::clicked, this, [this]() { m_playerController->previous(); });
@@ -1530,20 +1532,23 @@ void FullScreenNowPlaying::buildUi()
     m_next = new QToolButton{this};
     m_next->setIcon(themedIcon(Constants::Icons::Next));
     m_next->setIconSize(QSize{26, 26});
-    m_next->setFixedSize(48, 48);
+    m_next->setFixedSize(TransportButtonSize, TransportButtonSize);
     m_next->setCursor(Qt::PointingHandCursor);
     m_next->setToolTip(QStringLiteral("下一首"));
     QObject::connect(m_next, &QToolButton::clicked, this, [this]() { m_playerController->next(); });
 
     auto* centre = new QHBoxLayout;
     centre->setContentsMargins(0, 0, 0, 0);
-    centre->setSpacing(16);
-    // The mode button belongs to the transport group: it sits immediately left of the play button,
-    // where it reads as a sibling of the track skip controls.
-    centre->addWidget(m_prev);
+    centre->setSpacing(TransportSpacing);
+    // The mode button opens the transport group: it leads with the same size and styling as the
+    // skip controls so the row reads as one family of buttons.
     centre->addWidget(m_mode);
+    centre->addWidget(m_prev);
     centre->addWidget(m_playPause);
     centre->addWidget(m_next);
+    // The left side carries one button more than the right, so the play button is balanced back
+    // onto the centre line of the window with an equal width of empty space on the right.
+    centre->addSpacing(TransportButtonSize + TransportSpacing);
 
     m_volumeIcon = new QToolButton{this};
     m_volumeIcon->setIconSize(QSize{20, 20});
@@ -2494,8 +2499,10 @@ void FullScreenNowPlaying::showEvent(QShowEvent* event)
 
 void FullScreenNowPlaying::closeEvent(QCloseEvent* event)
 {
+    // The title bar's close button is not "back to the main window": it closes the whole application,
+    // starting from this page. Collapsing to the artwork stays with the chevron button and Escape.
     event->ignore();
-    exitNowPlaying();
+    Q_EMIT closeAllRequested();
 }
 
 void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)

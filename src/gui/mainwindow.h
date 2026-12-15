@@ -72,6 +72,11 @@ public:
      *  player closes. The previous maximised or normal state is restored. */
     void setNowPlayingActive(bool active);
 
+    /*! Closes every window at once, as the full screen player's close button asks. When the system tray
+     *  icon is enabled the windows go away but the process stays alive, so playback continues in the
+     *  background and the tray menu can bring the windows back. */
+    void closeAllWindows();
+
     void setTitle(const QString& title);
     void resetTitle();
     void showHiddenMenu(QAction* activeAction = nullptr, QWidget* anchor = nullptr);

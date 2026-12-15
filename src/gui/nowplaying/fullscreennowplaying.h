@@ -126,6 +126,9 @@ Q_SIGNALS:
      *  underneath the collapsing page. */
     void closing();
     void closed();
+    /*! Emitted when the window's own close button is used. Every window should go away, not just this
+     *  page, so the application decides: quit, or keep playing from the system tray. */
+    void closeAllRequested();
 
 protected:
     void paintEvent(QPaintEvent* event) override;

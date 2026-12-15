@@ -2347,6 +2347,11 @@ void GuiApplication::openFullScreenPlayer(std::function<QRect()> artworkRectProv
         QObject::connect(m_fullScreenPlayer, &NowPlaying::FullScreenNowPlaying::closed, this,
                          &GuiApplication::restoreMainWindowBehindNowPlaying);
 
+        // The close button on the player takes every window down with it: the page disappears outright,
+        // without the artwork collapse, and the main window follows.
+        QObject::connect(m_fullScreenPlayer, &NowPlaying::FullScreenNowPlaying::closeAllRequested, this,
+                         &GuiApplication::closeAllWindowsFromNowPlaying);
+
         if(QScreen* screen = m_mainWindow->screen()) {
             m_fullScreenPlayer->setScreen(screen);
         }
@@ -2380,6 +2385,19 @@ void GuiApplication::restoreMainWindowBehindNowPlaying()
         // The player is gone, so the keyboard and focus belong to the main window again.
         m_mainWindow->raiseWindow();
     }
+}
+
+void GuiApplication::closeAllWindowsFromNowPlaying()
+{
+    // 播放页右上角的关闭：页面直接消失（不做收缩动画），主窗口随后一并收起；
+    // 是否退出进程由主窗口根据系统托盘设置决定。
+    m_mainWindowHiddenForNowPlaying = false;
+
+    if(m_fullScreenPlayer) {
+        m_fullScreenPlayer->hide();
+    }
+
+    m_mainWindow->closeAllWindows();
 }
 
 bool GuiApplication::focusIntegratedPlaylistSearch() const

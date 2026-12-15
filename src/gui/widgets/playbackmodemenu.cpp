@@ -136,7 +136,8 @@ void paintModeIcon(QPainter& painter, int row, const QRectF& box, const QColor& 
     painter.scale(box.width() / 24.0, box.height() / 24.0);
 
     QPen pen{colour};
-    pen.setWidthF(1.7);
+    // The glyphs sit beside filled transport icons, so the strokes need the same visual weight.
+    pen.setWidthF(2.6);
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
 

@@ -162,6 +162,7 @@ private:
 
     void openFullScreenPlayer(std::function<QRect()> artworkRectProvider);
     void restoreMainWindowBehindNowPlaying();
+    void closeAllWindowsFromNowPlaying();
 
     void showPluginsNotFoundMessage();
     void initialiseTray();

@@ -137,7 +137,27 @@ void MainWindow::open()
 
 void MainWindow::setNowPlayingActive(bool active)
 {
-    hideToTray(!active);
+    // active 为真表示最大化播放页占据了屏幕，主窗口让位；为假时主窗口回到前台
+    hideToTray(active);
+}
+
+void MainWindow::closeAllWindows()
+{
+    // 播放页右上角的关闭按钮：窗口全部收起。勾选了显示系统托盘图标时进程留在托盘里继续播放，
+    // 否则按普通退出处理。关闭时最小化到托盘这一项只针对主窗口自身的关闭按钮，这里不作为条件。
+    const bool trayEnabled
+        = QSystemTrayIcon::isSystemTrayAvailable() && m_settings->value<Settings::Gui::Internal::ShowTrayIcon>();
+
+    if(trayEnabled) {
+        // 播放页打开时主窗口本来就是隐藏的，这时不再走一遍隐藏：状态已经记着原来的最大化/普通
+        // 尺寸，托盘恢复时才回得去。
+        if(!isHidden()) {
+            hideToTray(true);
+        }
+    }
+    else {
+        exit();
+    }
 }
 
 void MainWindow::raiseWindow()
