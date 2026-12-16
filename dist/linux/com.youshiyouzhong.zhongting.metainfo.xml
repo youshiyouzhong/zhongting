@@ -7,8 +7,8 @@
     <project_license>GPL-3.0-or-later</project_license>
     <name>终听</name>
     <name xml:lang="zh_CN">终听</name>
-    <summary>一个中听的桌面音乐播放器</summary>
-    <summary xml:lang="zh_CN">一个中听的桌面音乐播放器</summary>
+    <summary>终听 · 中听 · 众听</summary>
+    <summary xml:lang="zh_CN">终听 · 中听 · 众听</summary>
     <developer id="com.youshiyouzhong">
         <name>终听</name>
     </developer>
