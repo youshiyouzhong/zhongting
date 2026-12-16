@@ -53,13 +53,13 @@ jobs:
         shell: bash
         run: |
           sed -i "/- -DBUILD_PCH=ON/a\\      - -DFOOYIN_VERSION_SUFFIX=${FOOYIN_VERSION_SUFFIX}" \
-            dist/linux/flatpak/org.zhongting.zhongting.yaml
+            dist/linux/flatpak/com.youshiyouzhong.zhongting.yaml
 
       - name: Build Flatpak
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: ${{ steps.flatpak-bundle.outputs.name }}
-          manifest-path: dist/linux/flatpak/org.zhongting.zhongting.yaml
+          manifest-path: dist/linux/flatpak/com.youshiyouzhong.zhongting.yaml
           cache-key: ${{ steps.flatpak-cache.outputs.key }}
           arch: ${{ matrix.arch }}
           upload-artifact: false

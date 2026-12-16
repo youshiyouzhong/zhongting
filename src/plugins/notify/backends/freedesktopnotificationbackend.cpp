@@ -26,7 +26,7 @@ using namespace Qt::StringLiterals;
 
 constexpr auto FreedesktopDbusService = "org.freedesktop.Notifications";
 constexpr auto FreedesktopDbusPath    = "/org/freedesktop/Notifications";
-constexpr auto NotificationIconName   = "org.zhongting.zhongting";
+constexpr auto NotificationIconName   = "com.youshiyouzhong.zhongting";
 constexpr auto DefaultTimeoutMs       = 5000;
 
 namespace Fooyin::Notify {

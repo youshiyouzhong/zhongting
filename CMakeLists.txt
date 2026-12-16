@@ -352,8 +352,8 @@ get_property(FOOYIN_MIMETYPES GLOBAL PROPERTY MIMETYPES)
 list(REMOVE_DUPLICATES FOOYIN_MIMETYPES)
 
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/dist/linux/org.zhongting.zhongting.desktop.in"
-    "${CMAKE_BINARY_DIR}/dist/linux/org.zhongting.zhongting.desktop"
+    "${CMAKE_CURRENT_SOURCE_DIR}/dist/linux/com.youshiyouzhong.zhongting.desktop.in"
+    "${CMAKE_BINARY_DIR}/dist/linux/com.youshiyouzhong.zhongting.desktop"
     @ONLY
 )
 
@@ -435,7 +435,7 @@ if(APPLE)
         fooyin
         PROPERTIES OUTPUT_NAME "${ZHONGTING_EXECUTABLE_NAME}"
                    MACOSX_BUNDLE_BUNDLE_NAME "${ZHONGTING_EXECUTABLE_NAME}"
-                   MACOSX_BUNDLE_GUI_IDENTIFIER "org.zhongting.zhongting"
+                   MACOSX_BUNDLE_GUI_IDENTIFIER "com.youshiyouzhong.zhongting"
     )
 endif()
 if(APPLE)
@@ -470,7 +470,7 @@ if(WIN32)
 endif()
 
 if(APPLE)
-    configure_file(dist/macos/org.zhongting.zhongting.plist.in Info.plist @ONLY)
+    configure_file(dist/macos/com.youshiyouzhong.zhongting.plist.in Info.plist @ONLY)
     include(FooyinMacDmg)
     fooyin_prepare_macos_dmg_assets()
     include(FooyinMacIcon)

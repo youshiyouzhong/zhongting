@@ -1,7 +1,7 @@
 # 终听（zhongting）的 Flatpak manifest，基于上游 org.fooyin.fooyin
 # The fooyin source is intentionally a local directory so CI builds the commit instead of the pinned release
 
-app-id: org.zhongting.zhongting
+app-id: com.youshiyouzhong.zhongting
 runtime: org.kde.Platform
 runtime-version: '6.11'
 sdk: org.kde.Sdk
@@ -119,7 +119,7 @@ modules:
     build-commands:
       - install -Dm755 zhongting-wrapper /app/bin/zhongting-wrapper
       - desktop-file-edit --set-key=Exec --set-value='/app/bin/zhongting-wrapper %F'
-        /app/share/applications/org.zhongting.zhongting.desktop
+        /app/share/applications/com.youshiyouzhong.zhongting.desktop
     sources:
       - type: file
         path: zhongting-wrapper

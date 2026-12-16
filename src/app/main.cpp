@@ -313,7 +313,7 @@ int main(int argc, char** argv)
     QCoreApplication::setApplicationVersion(QStringLiteral(VERSION));
     QGuiApplication::setApplicationDisplayName(QStringLiteral("终听"));
     migrateLegacyApplicationDirectories();
-    QGuiApplication::setDesktopFileName(u"org.zhongting.zhongting"_s);
+    QGuiApplication::setDesktopFileName(u"com.youshiyouzhong.zhongting"_s);
     QGuiApplication::setQuitOnLastWindowClosed(false);
 
 #ifdef Q_OS_WIN

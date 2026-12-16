@@ -158,7 +158,7 @@ NotifyPageWidget::NotifyPageWidget(SettingsManager* settings, NotifyPlugin* plug
                 tr("<p>The Flatpak notification portal does not support custom timeouts or album art. To use the "
                    "desktop notification service directly, add <code>org.freedesktop.Notifications</code> to "
                    "fooyin’s Session Bus ‘talk’ permissions in Flatseal, or run:</p>"
-                   "<pre>flatpak override --user --talk-name=org.freedesktop.Notifications org.zhongting.zhongting</pre>"
+                   "<pre>flatpak override --user --talk-name=org.freedesktop.Notifications com.youshiyouzhong.zhongting</pre>"
                    "<p>Restart fooyin after changing its permissions.</p>"));
             messageBox.exec();
         });
