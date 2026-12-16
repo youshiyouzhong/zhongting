@@ -146,6 +146,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -182,6 +183,16 @@ private:
     void hideHoverTip();
 
     void nudgeLyricOffset(int deltaMs);
+
+    /*! Lyric timing offsets are remembered per track, keyed by its file path. */
+    [[nodiscard]] QString lyricOffsetFile() const;
+    [[nodiscard]] QString lyricOffsetKey() const;
+    [[nodiscard]] int storedLyricOffset() const;
+    void storeLyricOffset(int offset);
+
+    /*! One-screen cheat sheet of the page's keyboard and pointer shortcuts. */
+    void buildShortcutPanel();
+    void toggleShortcutPanel();
 
     void openCoverLightbox();
     void saveCoverImage();
@@ -248,6 +259,7 @@ private:
     QGraphicsOpacityEffect* m_topBarFade;
     QGraphicsOpacityEffect* m_bottomBarFade;
     QLabel* m_hoverTip;
+    QWidget* m_shortcutPanel;
     QTimer* m_idleTimer;
     bool m_chromeVisible;
 

@@ -41,6 +41,7 @@
 #include <QApplication>
 #include <QBrush>
 #include <QCloseEvent>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
 #include <QEasingCurve>
@@ -52,7 +53,6 @@
 #include <QFrame>
 #include <QFutureWatcher>
 #include <QGradient>
-#include <QGraphicsDropShadowEffect>
 #include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -75,8 +75,10 @@
 #include <QRandomGenerator>
 #include <QResizeEvent>
 #include <QScreen>
+#include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
@@ -571,7 +573,18 @@ void Turntable::advanceSpin()
     }
 
     m_angle = std::fmod(m_angle + m_spinVelocity, 360.0);
-    update();
+
+    // Only the pressing moves, so only the pressing needs repainting. The plate, the sheen, the label
+    // and the tonearm are clipped away by the dirty region instead of being rebuilt sixty times a
+    // second, which is what a full update() of the whole page used to cost.
+    const TurntableGeometry geometry = turntableGeometry(rect());
+    const qreal discR                = geometry.discRadius + geometry.plateSide * 0.03 + 2.0;
+    const QRect dirty{QRectF{geometry.discCenter.x() - discR, geometry.discCenter.y() - discR,
+                             discR * 2.0, discR * 2.0}
+                          .toAlignedRect()
+                          .intersected(rect())};
+
+    update(dirty);
 }
 
 void Turntable::mousePressEvent(QMouseEvent* event)
@@ -1396,6 +1409,7 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_topBarFade{nullptr}
     , m_bottomBarFade{nullptr}
     , m_hoverTip{nullptr}
+    , m_shortcutPanel{nullptr}
     , m_idleTimer{nullptr}
     , m_chromeVisible{true}
     , m_title{nullptr}
@@ -1611,6 +1625,8 @@ void FullScreenNowPlaying::buildUi()
     QObject::connect(m_seek, &QSlider::valueChanged, this, [this](int value) {
         if(m_seeking) {
             m_elapsed->setText(formatTime(static_cast<uint64_t>(value)));
+            // The lyrics follow the thumb so the user can see where a jump lands before letting go.
+            m_lyrics->setPosition(static_cast<uint64_t>(value));
         }
     });
     QObject::connect(m_seek, &QSlider::sliderReleased, this, [this]() {
@@ -1754,8 +1770,7 @@ void FullScreenNowPlaying::buildUi()
     m_hoverTip->setAlignment(Qt::AlignCenter);
     m_hoverTip->hide();
 
-    m_idleTimer = new QTimer{this};
-    m_idleTimer->setSingleShot(true);
+    m_idleTimer = new QTimer{this};    m_idleTimer->setSingleShot(true);
     m_idleTimer->setInterval(IdleHideMs);
     QObject::connect(m_idleTimer, &QTimer::timeout, this, [this]() { setChromeVisible(false); });
 
@@ -1764,6 +1779,112 @@ void FullScreenNowPlaying::buildUi()
     m_backgroundTimer->setSingleShot(true);
     m_backgroundTimer->setInterval(90);
     QObject::connect(m_backgroundTimer, &QTimer::timeout, this, &FullScreenNowPlaying::refreshBackground);
+
+    buildShortcutPanel();
+}
+
+void FullScreenNowPlaying::buildShortcutPanel()
+{
+    m_shortcutPanel = new QFrame{this};
+    m_shortcutPanel->setObjectName(QStringLiteral("shortcutPanel"));
+    m_shortcutPanel->setAttribute(Qt::WA_StyledBackground, true);
+    m_shortcutPanel->hide();
+
+    auto* layout = new QVBoxLayout{m_shortcutPanel};
+    layout->setContentsMargins(28, 22, 28, 22);
+    layout->setSpacing(14);
+
+    auto* heading = new QLabel{QStringLiteral("快捷键"), m_shortcutPanel};
+    QFont headingFont{font()};
+    headingFont.setPixelSize(static_cast<int>(18 * fontScale()));
+    headingFont.setWeight(QFont::DemiBold);
+    heading->setFont(headingFont);
+
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(26);
+    grid->setVerticalSpacing(9);
+    grid->setColumnStretch(1, 1);
+
+    const struct
+    {
+        const char* keys;
+        const char* action;
+    } rows[]{{"? 或 F1", "显示 / 收起本页快捷键"},
+             {"空格", "播放 / 暂停"},
+             {"← / →", "后退 / 前进 5 秒"},
+             {"Shift + ← / →", "微调 1 秒"},
+             {"[ / ]", "歌词提前 / 延后 50 毫秒"},
+             {"↑ / ↓", "音量 ±5%"},
+             {"M", "静音切换"},
+             {"滚轮", "进度 ±5 秒 · 音量 ±5%"},
+             {"F11 / 双击画面", "全屏切换"},
+             {"右键封面", "查看大图 / 另存 / 更换封面"},
+             {"Esc", "退出正在播放"}};
+
+    QFont keyFont{font()};
+    keyFont.setPixelSize(static_cast<int>(13 * fontScale()));
+    keyFont.setWeight(QFont::DemiBold);
+
+    QFont actionFont{font()};
+    actionFont.setPixelSize(static_cast<int>(12 * fontScale()));
+
+    int row = 0;
+    for(const auto& entry : rows) {
+        auto* key = new QLabel{QString::fromUtf8(entry.keys), m_shortcutPanel};
+        key->setFont(keyFont);
+        key->setObjectName(QStringLiteral("shortcutKey"));
+
+        auto* action = new QLabel{QString::fromUtf8(entry.action), m_shortcutPanel};
+        action->setFont(actionFont);
+        action->setObjectName(QStringLiteral("shortcutAction"));
+
+        grid->addWidget(key, row, 0);
+        grid->addWidget(action, row, 1);
+        ++row;
+    }
+
+    layout->addWidget(heading);
+    layout->addLayout(grid);
+}
+
+/*!
+ * The cheat sheet is built once and shown on demand, so it costs nothing until it is asked for.
+ */
+void FullScreenNowPlaying::toggleShortcutPanel()
+{
+    if(!m_shortcutPanel) {
+        return;
+    }
+
+    if(m_shortcutPanel->isVisible()) {
+        m_shortcutPanel->hide();
+        return;
+    }
+
+    const auto colours = pageColours();
+    const auto rgba    = [](const QColor& colour, int alpha) {
+        return QStringLiteral("rgba(%1, %2, %3, %4)")
+            .arg(colour.red())
+            .arg(colour.green())
+            .arg(colour.blue())
+            .arg(alpha);
+    };
+
+    m_shortcutPanel->setStyleSheet(
+        QStringLiteral("QFrame#shortcutPanel { background: %1; border: 1px solid %2; border-radius: 14px; }"
+                       "QLabel { background: transparent; color: %3; }"
+                       "QLabel#shortcutKey { color: %4; }"
+                       "QLabel#shortcutAction { color: %5; }")
+            .arg(rgba(colours.panel, 246), rgba(colours.text, 26), colours.text.name(), colours.accent.name(),
+                 rgba(colours.text, 200)));
+
+    m_shortcutPanel->adjustSize();
+    const QSize hint  = m_shortcutPanel->sizeHint();
+    const QSize panel = QSize{std::min(hint.width(), width() - 80), hint.height()};
+    m_shortcutPanel->setGeometry(QRect{QPoint{(width() - panel.width()) / 2, (height() - panel.height()) / 3},
+                                      panel});
+    m_shortcutPanel->show();
+    m_shortcutPanel->raise();
 }
 
 /*!
@@ -1936,6 +2057,13 @@ void FullScreenNowPlaying::currentTrackChanged(const Track& track)
 {
     m_track = track;
 
+    // The full-size cover and the blurred backdrop of the outgoing track are dropped before the new
+    // ones are fetched. Skipping this kept a 2048px bitmap per song alive in the cover cache chain and
+    // made memory climb over a long listening session.
+    m_cover = QPixmap{};
+    m_background = QPixmap{};
+    m_backgroundKey.clear();
+
     updateTrackInfo();
     loadCover();
     loadLyrics();
@@ -1943,9 +2071,10 @@ void FullScreenNowPlaying::currentTrackChanged(const Track& track)
     updatePlayingRow();
     updateUpNext();
 
-    m_lyricOffset = 0;
+    // A per-song offset was earned by that song, so it comes back with it.
+    m_lyricOffset = storedLyricOffset();
     if(m_lyrics) {
-        m_lyrics->setOffset(0);
+        m_lyrics->setOffset(m_lyricOffset);
     }
 
     positionChanged(m_playerController->currentPosition());
@@ -1967,7 +2096,7 @@ void FullScreenNowPlaying::positionChanged(uint64_t ms)
         m_elapsed->setText(formatTime(ms));
     }
 
-    m_lyrics->setPosition(ms);
+    m_lyrics->setPosition(m_seeking ? static_cast<uint64_t>(m_seek->value()) : ms);
 }
 
 void FullScreenNowPlaying::playModeChanged()
@@ -2311,6 +2440,11 @@ void FullScreenNowPlaying::exitNowPlaying()
     const QRect target = m_collapseTargetProvider ? m_collapseTargetProvider() : QRect{};
 
     if(!isVisible() || target.isNull()) {
+        // Leaving from a full screen page still hands the screen back, so the next open starts from the
+        // ordinary maximised page rather than reopening straight into full screen.
+        if(isFullScreen()) {
+            showMaximized();
+        }
         hide();
         Q_EMIT closed();
         return;
@@ -2329,6 +2463,12 @@ void FullScreenNowPlaying::exitNowPlaying()
     Q_EMIT closing();
     snapshot->show();
     snapshot->raise();
+
+    // Same reason as above: the page must not remember its full screen state for the next open.
+    if(isFullScreen()) {
+        showMaximized();
+    }
+
     hide();
 
     auto* shrink = new QPropertyAnimation{snapshot, "geometry", snapshot};
@@ -2471,13 +2611,60 @@ void FullScreenNowPlaying::nudgeLyricOffset(int deltaMs)
 
     m_lyricOffset = std::clamp(m_lyricOffset + deltaMs, -3000, 3000);
     m_lyrics->setOffset(m_lyricOffset);
+    storeLyricOffset(m_lyricOffset);
 
     // Positive offset means the lyrics wait for the music, so the read-out is worded that way.
-    const QString text = m_lyricOffset == 0 ? QStringLiteral("歌词偏移 0 ms")
-                                           : QStringLiteral("歌词偏移 %1%2 ms")
+    const QString text = m_lyricOffset == 0 ? QStringLiteral("歌词偏移 0 ms · 已记住")
+                                           : QStringLiteral("歌词偏移 %1%2 ms · 已记住")
                                                  .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
                                                  .arg(m_lyricOffset);
     showHoverTip(text, m_lyrics, m_lyrics->width() / 2);
+}
+
+QString FullScreenNowPlaying::lyricOffsetFile() const
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+    return dir.isEmpty() ? QString{} : dir + QStringLiteral("/lyric-offsets.ini");
+}
+
+QString FullScreenNowPlaying::lyricOffsetKey() const
+{
+    if(!m_track.isValid() || m_track.uniqueFilepath().isEmpty()) {
+        return {};
+    }
+
+    // The path itself would turn into nested settings groups, so the key is a hash of it.
+    return QString::fromLatin1(
+        QCryptographicHash::hash(m_track.uniqueFilepath().toUtf8(), QCryptographicHash::Md5).toHex());
+}
+
+int FullScreenNowPlaying::storedLyricOffset() const
+{
+    const QString file = lyricOffsetFile();
+    const QString key  = lyricOffsetKey();
+    if(file.isEmpty() || key.isEmpty()) {
+        return 0;
+    }
+
+    QSettings settings{file, QSettings::IniFormat};
+    return settings.value(key, 0).toInt();
+}
+
+void FullScreenNowPlaying::storeLyricOffset(int offset)
+{
+    const QString file = lyricOffsetFile();
+    const QString key  = lyricOffsetKey();
+    if(file.isEmpty() || key.isEmpty()) {
+        return;
+    }
+
+    QSettings settings{file, QSettings::IniFormat};
+    if(offset == 0) {
+        settings.remove(key);
+    }
+    else {
+        settings.setValue(key, offset);
+    }
 }
 
 void FullScreenNowPlaying::openCoverLightbox()
@@ -2604,16 +2791,13 @@ void FullScreenNowPlaying::buildTrackListPanel()
 {
     // A floating card along the right edge rather than a black slab: it keeps a margin all round, so
     // the page still shows behind it and the drawer reads as something laid on top of the surface.
+    // The drawer used to carry a QGraphicsDropShadowEffect. Every frame of its slide then went through
+    // an offscreen blur on a translucent window, which is the expensive path on Windows and made the
+    // panel stutter over the backdrop. The border drawn by @fn applyPageTheme separates it from the
+    // page on its own, at the cost of a single stroked rectangle.
     m_trackListPanel = new QWidget{this};
     m_trackListPanel->setObjectName(QStringLiteral("trackListPanel"));
     m_trackListPanel->setAttribute(Qt::WA_StyledBackground, true);
-    // The drawer follows the page theme, see @fn applyPageTheme.
-
-    auto* panelShadow = new QGraphicsDropShadowEffect{m_trackListPanel};
-    panelShadow->setBlurRadius(28.0);
-    panelShadow->setOffset(-4.0, 6.0);
-    panelShadow->setColor(QColor{0, 0, 0, 130});
-    m_trackListPanel->setGraphicsEffect(panelShadow);
 
     auto* layout = new QVBoxLayout{m_trackListPanel};
     layout->setContentsMargins(20, 18, 16, 18);
@@ -3071,6 +3255,16 @@ void FullScreenNowPlaying::showEvent(QShowEvent* event)
     }
 }
 
+void FullScreenNowPlaying::hideEvent(QHideEvent* event)
+{
+    QWidget::hideEvent(event);
+
+    // The blurred backdrop is a full-screen bitmap and nothing shows it once the page is gone, so it is
+    // dropped here rather than waiting for the next cover change.
+    m_background = QPixmap{};
+    m_backgroundKey.clear();
+}
+
 void FullScreenNowPlaying::closeEvent(QCloseEvent* event)
 {
     // The title bar's close button is not "back to the main window": it closes the whole application,
@@ -3083,12 +3277,19 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
 {
     switch(event->key()) {
         case Qt::Key_Escape:
-            if(m_trackListOpen) {
+            if(m_shortcutPanel && m_shortcutPanel->isVisible()) {
+                m_shortcutPanel->hide();
+            }
+            else if(m_trackListOpen) {
                 setTrackListOpen(false);
             }
             else {
                 exitNowPlaying();
             }
+            return;
+        case Qt::Key_Question:
+        case Qt::Key_F1:
+            toggleShortcutPanel();
             return;
         case Qt::Key_L:
             toggleTrackList();
@@ -3145,8 +3346,17 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
 
     if(inPage) {
         switch(event->type()) {
-            case QEvent::MouseMove:
             case QEvent::MouseButtonPress:
+                // The press that wakes the page is spent on waking it, whatever it landed on. It also
+                // stops the page background starting a window move on that same click.
+                if(!m_chromeVisible) {
+                    setChromeVisible(true);
+                    restartIdleTimer();
+                    return true;
+                }
+                restartIdleTimer();
+                break;
+            case QEvent::MouseMove:
             case QEvent::KeyPress:
                 // Any input brings the chrome back and restarts the countdown, whichever widget it lands on.
                 if(!m_chromeVisible) {
@@ -3237,6 +3447,16 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
 
 void FullScreenNowPlaying::mousePressEvent(QMouseEvent* event)
 {
+    // When the chrome has faded the page is a picture, so the first press only brings the controls
+    // back. Without this the press both woke the page and started a window move, and a stray click
+    // could drag the window instead of feeling like "show me the controls again".
+    if(!m_chromeVisible) {
+        setChromeVisible(true);
+        restartIdleTimer();
+        event->accept();
+        return;
+    }
+
     if(event->button() == Qt::LeftButton && !isFullScreen()) {
         if(QWindow* handle = windowHandle()) {
             handle->startSystemMove();

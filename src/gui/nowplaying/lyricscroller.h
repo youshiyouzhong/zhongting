@@ -22,6 +22,8 @@
 #include "lyricsparser.h"
 
 #include <QFont>
+#include <QHash>
+#include <QStaticText>
 #include <QWidget>
 
 class QVariantAnimation;
@@ -88,6 +90,9 @@ private:
     /*! Top of each row in content coordinates, and its height. Both are rebuilt on width or index changes. */
     QVector<qreal> m_rowTops;
     QVector<qreal> m_rowHeights;
+
+    /*! Pre-shaped lines for every row that is not being sung, keyed by row index and dropped on relayout. */
+    QHash<int, QStaticText> m_staticTexts;
 
     QVariantAnimation* m_animation;
 };

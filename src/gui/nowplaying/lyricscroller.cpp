@@ -217,6 +217,8 @@ void LyricScroller::rebuildLayout()
 {
     m_rowTops.clear();
     m_rowHeights.clear();
+    // A new width or face means every pre-shaped line is stale.
+    m_staticTexts.clear();
 
     if(m_lines.empty() || !m_synchronised) {
         return;
@@ -390,6 +392,37 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         }
     }
 
+    // The active line is filled in as it is sung, so it takes the accent rather than the plain text
+    // colour. A theme whose accent sits too close to the surface falls back to the text ink, otherwise
+    // the sung words would disappear into the page.
+    const QColor activeInk = [&]() {
+        QColor accent = colours.accent;
+        if(std::abs(luminance(accent) - luminance(colours.window)) < 80) {
+            return colours.text;
+        }
+        return accent;
+    }();
+
+    const auto drawTranslation = [&](const LyricLine& line, const QFont& baseFont, int alpha, bool active,
+                                     qreal topY) {
+        if(line.translation.isEmpty()) {
+            return;
+        }
+
+        QFont translationFont{baseFont};
+        translationFont.setPixelSize(
+            std::max(9, qRound(static_cast<qreal>(baseFont.pixelSize()) * TranslationReduction)));
+
+        const QString translation
+            = QFontMetrics{translationFont}.elidedText(line.translation, Qt::ElideRight, maxWidth);
+
+        painter.setFont(translationFont);
+        painter.setPen(withAlpha(colours.text, active ? 190 : std::max(90, alpha - 40)));
+        painter.drawText(QRectF{0.0, topY, static_cast<qreal>(width()),
+                                static_cast<qreal>(QFontMetrics{translationFont}.height())},
+                         Qt::AlignHCenter | Qt::AlignTop, translation);
+    };
+
     for(int i{first}; i < m_lines.size(); ++i) {
         const qreal rowTop = m_rowTops.at(i) - m_offset + centre;
 
@@ -413,6 +446,36 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             alpha = 250;
         }
 
+        QFont translationFont{font};
+        translationFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * TranslationReduction)));
+        const qreal translationHeight
+            = line.translation.isEmpty() ? 0.0 : static_cast<qreal>(QFontMetrics{translationFont}.height());
+
+        if(!active) {
+            // Only one line is being sung at a time, so every other row is shaped once per layout and
+            // drawn as static text: scrolling then costs a blit per line instead of a full text layout.
+            QStaticText& shaped = m_staticTexts[i];
+            if(shaped.text() != line.text) {
+                QTextOption option;
+                option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+                option.setAlignment(Qt::AlignHCenter);
+                shaped.setText(line.text);
+                shaped.setTextFormat(Qt::PlainText);
+                shaped.setTextOption(option);
+                shaped.setTextWidth(maxWidth);
+                shaped.prepare();
+            }
+
+            const qreal textHeight = shaped.size().height();
+            const qreal y = rowTop + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
+
+            painter.setFont(font);
+            painter.setPen(withAlpha(colours.text, alpha));
+            painter.drawStaticText(QPointF{HorizontalPadding, y}, shaped);
+            drawTranslation(line, font, alpha, false, y + textHeight);
+            continue;
+        }
+
         QTextLayout layout{line.text, font};
         QTextOption option;
         option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
@@ -432,11 +495,6 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         }
         layout.endLayout();
 
-        QFont translationFont{font};
-        translationFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * TranslationReduction)));
-        const qreal translationHeight
-            = line.translation.isEmpty() ? 0.0 : static_cast<qreal>(QFontMetrics{translationFont}.height());
-
         qreal y = rowTop
                 + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
 
@@ -449,19 +507,17 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             y += textLine.height();
         }
 
-        if(active) {
-            painter.save();
-            painter.setPen(QColor{0, 0, 0, colours.lightPage() ? 40 : 70});
-            painter.translate(0.0, 1.0);
-            layout.draw(&painter, QPointF{0.0, 0.0});
-            painter.restore();
-        }
+        painter.save();
+        painter.setPen(QColor{0, 0, 0, colours.lightPage() ? 40 : 70});
+        painter.translate(0.0, 1.0);
+        layout.draw(&painter, QPointF{0.0, 0.0});
+        painter.restore();
 
-        const bool wordSung = active && singleRow && !line.words.isEmpty() && m_position > 0;
+        const bool wordSung = singleRow && !line.words.isEmpty() && m_position > 0;
 
         if(wordSung) {
-            // A dim pass under the sung part keeps the unsung words readable while the sung ones
-            // light up, which is what makes the line feel like it is being sung.
+            // A dim pass under the sung part keeps the unsung words readable while the sung ones light
+            // up, which is what makes the line feel like it is being sung.
             painter.setPen(withAlpha(colours.text, 150));
             layout.draw(&painter, QPointF{0.0, 0.0});
 
@@ -480,30 +536,17 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             if(highlightWidth > 0.0) {
                 painter.save();
                 painter.setClipRect(QRectF{lineX, rowTop, highlightWidth, textHeight + 2.0});
-                painter.setPen(withAlpha(colours.text, 250));
+                painter.setPen(withAlpha(activeInk, 250));
                 layout.draw(&painter, QPointF{0.0, 0.0});
                 painter.restore();
             }
         }
         else {
-            painter.setPen(withAlpha(colours.text, alpha));
+            painter.setPen(withAlpha(activeInk, alpha));
             layout.draw(&painter, QPointF{0.0, 0.0});
         }
 
-        if(!line.translation.isEmpty()) {
-            QFont translationFont{font};
-            translationFont.setPixelSize(
-                std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * TranslationReduction)));
-
-            const QString translation
-                = QFontMetrics{translationFont}.elidedText(line.translation, Qt::ElideRight, maxWidth);
-
-            painter.setFont(translationFont);
-            painter.setPen(withAlpha(colours.text, active ? 190 : std::max(90, alpha - 40)));
-            painter.drawText(QRectF{0.0, y, static_cast<qreal>(width()),
-                                    static_cast<qreal>(QFontMetrics{translationFont}.height())},
-                             Qt::AlignHCenter | Qt::AlignTop, translation);
-        }
+        drawTranslation(line, font, alpha, true, y);
     }
 }
 
