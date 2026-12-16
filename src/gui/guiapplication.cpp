@@ -59,6 +59,7 @@
 #include "theme/artworkpalettecontroller.h"
 #include "trackstatisticsdialog.h"
 #include "verification/verificationcontroller.h"
+#include "widgetmigration.h"
 #include "widgets.h"
 #include "widgets/globalbackgroundcontroller.h"
 #include <gui/playlist/playlistinteractor.h>
@@ -798,6 +799,8 @@ void GuiApplication::initialise()
     registerLayouts();
 
     QImageReader::setAllocationLimit(m_settings->value<Settings::Gui::Internal::ImageAllocationLimit>());
+
+    WidgetMigration::migrateSettings(m_settings);
 
     m_widgets->registerWidgets();
     m_widgets->registerPages();
@@ -2307,8 +2310,9 @@ void GuiApplication::showPlaylistManager()
         return;
     }
 
-    m_playlistManagerWidget = new PlaylistManagerWidget(m_actionManager, m_playlistController.get(),
-                                                        &m_playlistInteractor, m_selectionController.get(), m_settings);
+    m_playlistManagerWidget
+        = new PlaylistManagerWidget(m_actionManager, m_playlistController.get(), &m_playlistInteractor,
+                                    m_selectionController.get(), m_coverRepository, m_settings);
     m_playlistManagerWidget->setAttribute(Qt::WA_DeleteOnClose);
     m_playlistManagerWidget->finalise();
 

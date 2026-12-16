@@ -19,6 +19,8 @@
 
 #include <gui/widgets/backgroundconfigwidget.h>
 
+#include "artwork/artworksourcepreference.h"
+#include "globalbackgroundcontroller.h"
 #include "pixmapfadecontroller.h"
 
 #include <core/track.h>
@@ -27,17 +29,21 @@
 #include <gui/iconloader.h>
 #include <gui/widgets/hintlabel.h>
 #include <gui/widgets/slidereditor.h>
+#include <utils/utils.h>
 
 #include <QAction>
+#include <QBoxLayout>
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QGridLayout>
-#include <QHBoxLayout>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMainWindow>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QToolButton>
 
 using namespace Qt::StringLiterals;
 
@@ -62,8 +68,11 @@ public:
               BackgroundConfigWidget::tr("Uses the image and appearance settings from Interface → "
                                          "Background, aligned across the main window."),
               self)}
+        , m_globalSettings{new QToolButton(self)}
         , m_backgroundCoverTypeLabel{new QLabel(BackgroundConfigWidget::tr("Artwork type") + u":"_s, self)}
         , m_backgroundCoverType{new QComboBox(self)}
+        , m_coverSourceLabel{new QLabel(BackgroundConfigWidget::tr("Artwork source") + u":"_s, self)}
+        , m_coverSource{createArtworkSourceCombo(self)}
         , m_backgroundTrackPreferenceLabel{new QLabel(BackgroundConfigWidget::tr("Preferred track") + u":"_s, self)}
         , m_backgroundTrackPreference{new QComboBox(self)}
         , m_customImageLabel{new QLabel(BackgroundConfigWidget::tr("File") + u":"_s, self)}
@@ -89,6 +98,30 @@ public:
         }
     }
 
+    void updateSourceWidths() const
+    {
+        if(!m_sourceLayout) {
+            return;
+        }
+
+        const bool preference = m_options.testFlag(BackgroundConfigWidget::TrackPreference);
+        m_sourceLayout->setColumnMinimumWidth(
+            0, std::max({m_backgroundCoverTypeLabel->sizeHint().width(), m_coverSourceLabel->sizeHint().width(),
+                         m_customImageLabel->sizeHint().width(),
+                         preference ? m_backgroundTrackPreferenceLabel->sizeHint().width() : 0}));
+        m_sourceLayout->setColumnMinimumWidth(
+            1, std::max({m_backgroundImage->sizeHint().width(), m_backgroundCoverType->sizeHint().width(),
+                         m_coverSource->sizeHint().width(), m_customImage->minimumSizeHint().width(),
+                         preference ? m_backgroundTrackPreference->sizeHint().width() : 0}));
+    }
+
+    void alignEffectSliders() const
+    {
+        const auto editors = {m_backgroundBlur, m_backgroundOpacity, m_backgroundFadeDuration};
+        SliderEditor::alignLabels(editors, 0, true);
+        SliderEditor::alignEditors(editors, 0, true);
+    }
+
     void updateBackgroundControls() const
     {
         const auto imageMode    = static_cast<BackgroundImageMode>(m_backgroundImage->currentData().toInt());
@@ -100,8 +133,11 @@ public:
                                == BackgroundImageScaling::OriginalSize;
 
         m_globalHint->setVisible(globalImage);
+        m_globalSettings->setVisible(globalImage);
         m_backgroundCoverTypeLabel->setVisible(albumCover);
         m_backgroundCoverType->setVisible(albumCover);
+        m_coverSourceLabel->setVisible(albumCover);
+        m_coverSource->setVisible(albumCover);
 
         const bool trackPreference = albumCover && m_options.testFlag(BackgroundConfigWidget::TrackPreference);
         m_backgroundTrackPreferenceLabel->setVisible(trackPreference);
@@ -119,10 +155,14 @@ public:
     }
 
     BackgroundConfigWidget* m_self;
+    QGridLayout* m_sourceLayout{nullptr};
     QComboBox* m_backgroundImage;
     QLabel* m_globalHint;
+    QToolButton* m_globalSettings;
     QLabel* m_backgroundCoverTypeLabel;
     QComboBox* m_backgroundCoverType;
+    QLabel* m_coverSourceLabel;
+    QComboBox* m_coverSource;
     QLabel* m_backgroundTrackPreferenceLabel;
     QComboBox* m_backgroundTrackPreference;
     QLabel* m_customImageLabel;
@@ -150,6 +190,16 @@ BackgroundConfigWidget::BackgroundConfigWidget(Qt::Orientation orientation, QWid
     p->m_customImage->addAction(browseAction, QLineEdit::TrailingPosition);
 
     p->m_globalHint->setWordWrap(true);
+
+    p->m_globalSettings->setToolTip(tr("Open global background settings"));
+    Gui::setThemeIcon(p->m_globalSettings, Constants::Icons::Settings);
+    const auto* window     = Utils::getMainWindow();
+    const auto* controller = window ? GlobalBackgroundController::forWidget(window) : nullptr;
+    p->m_globalSettings->setEnabled(controller != nullptr);
+    if(controller) {
+        QObject::connect(p->m_globalSettings, &QToolButton::clicked, controller,
+                         &GlobalBackgroundController::openSettings);
+    }
 
     addComboItem(p->m_backgroundImage, tr("No background image"), static_cast<int>(BackgroundImageMode::None));
     addComboItem(p->m_backgroundImage, tr("Track artwork"), static_cast<int>(BackgroundImageMode::AlbumCover),
@@ -221,34 +271,42 @@ BackgroundConfigWidget::BackgroundConfigWidget(Qt::Orientation orientation, QWid
     p->m_backgroundOpacity->setToolTip(tr("Controls how strongly the background image is shown"));
     p->m_backgroundFadeDuration->setToolTip(tr("Duration for fading between background images; set to 0 to disable"));
 
-    auto* sections         = orientation == Qt::Horizontal ? new QHBoxLayout(this) : nullptr;
-    auto* backgroundLayout = sections ? nullptr : new QGridLayout(this);
-
+    auto* sections
+        = new QBoxLayout(orientation == Qt::Horizontal ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom, this);
+    sections->setContentsMargins({});
+    QGridLayout* backgroundLayout{nullptr};
     int row{0};
 
     const auto section = [&](const QString& title) {
-        if(sections) {
-            if(backgroundLayout) {
-                backgroundLayout->setRowStretch(row, 1);
-            }
-            backgroundLayout = new QGridLayout();
-            sections->addLayout(backgroundLayout, 1);
-            row = 0;
-        }
-        backgroundLayout->addWidget(Gui::createSectionHeader(title, this), row++, 0, 1, 2);
+        auto* group      = new QGroupBox(title, this);
+        backgroundLayout = new QGridLayout(group);
+        sections->addWidget(group, 1);
         backgroundLayout->setColumnStretch(1, 1);
+
+        row = 0;
     };
 
     section(tr("Image source"));
+    auto* sourceLayout = new QGridLayout();
+    sourceLayout->addWidget(p->m_backgroundImage, 0, 0);
+    sourceLayout->addWidget(p->m_globalSettings, 0, 1);
+    sourceLayout->setColumnStretch(0, 1);
+
     backgroundLayout->addWidget(new QLabel(tr("Source") + u":"_s, this), row, 0);
-    backgroundLayout->addWidget(p->m_backgroundImage, row++, 1);
+    backgroundLayout->addLayout(sourceLayout, row++, 1);
     backgroundLayout->addWidget(p->m_globalHint, row++, 0, 1, 2);
     backgroundLayout->addWidget(p->m_backgroundCoverTypeLabel, row, 0);
     backgroundLayout->addWidget(p->m_backgroundCoverType, row++, 1);
+    backgroundLayout->addWidget(p->m_coverSourceLabel, row, 0);
+    backgroundLayout->addWidget(p->m_coverSource, row++, 1);
     backgroundLayout->addWidget(p->m_backgroundTrackPreferenceLabel, row, 0);
     backgroundLayout->addWidget(p->m_backgroundTrackPreference, row++, 1);
     backgroundLayout->addWidget(p->m_customImageLabel, row, 0);
     backgroundLayout->addWidget(p->m_customImage, row++, 1);
+    backgroundLayout->setRowStretch(row, 1);
+
+    p->m_sourceLayout = backgroundLayout;
+    p->updateSourceWidths();
 
     section(tr("Layout"));
     backgroundLayout->addWidget(new QLabel(tr("Scale mode") + u":"_s, this), row, 0);
@@ -257,6 +315,7 @@ BackgroundConfigWidget::BackgroundConfigWidget(Qt::Orientation orientation, QWid
     backgroundLayout->addWidget(p->m_backgroundPosition, row++, 1);
     backgroundLayout->addWidget(new QLabel(tr("Maximum size") + u":"_s, this), row, 0);
     backgroundLayout->addWidget(p->m_backgroundMaxSize, row++, 1);
+    backgroundLayout->setRowStretch(row, 1);
 
     section(tr("Effects"));
     backgroundLayout->addWidget(p->m_backgroundBlur, row++, 0, 1, 2);
@@ -270,13 +329,13 @@ BackgroundConfigWidget::BackgroundConfigWidget(Qt::Orientation orientation, QWid
     QObject::connect(p->m_backgroundScaling, &QComboBox::currentIndexChanged, this,
                      [this]() { p->updateBackgroundControls(); });
 
-    for(auto* combo : {p->m_backgroundImage, p->m_backgroundCoverType, p->m_backgroundTrackPreference,
-                       p->m_backgroundScaling, p->m_backgroundPosition}) {
+    for(const auto* combo : {p->m_backgroundImage, p->m_backgroundCoverType, p->m_coverSource,
+                             p->m_backgroundTrackPreference, p->m_backgroundScaling, p->m_backgroundPosition}) {
         QObject::connect(combo, &QComboBox::currentIndexChanged, this, &BackgroundConfigWidget::configChanged);
     }
     QObject::connect(p->m_customImage, &QLineEdit::textChanged, this, &BackgroundConfigWidget::configChanged);
     QObject::connect(p->m_backgroundMaxSize, &QSpinBox::valueChanged, this, &BackgroundConfigWidget::configChanged);
-    for(auto* slider : {p->m_backgroundBlur, p->m_backgroundOpacity, p->m_backgroundFadeDuration}) {
+    for(const auto* slider : {p->m_backgroundBlur, p->m_backgroundOpacity, p->m_backgroundFadeDuration}) {
         QObject::connect(slider, &SliderEditor::valueChanged, this, &BackgroundConfigWidget::configChanged);
     }
 
@@ -287,8 +346,19 @@ BackgroundConfigWidget::~BackgroundConfigWidget() = default;
 
 BackgroundConfig BackgroundConfigWidget::config() const
 {
+    auto mode = static_cast<BackgroundImageMode>(p->m_backgroundImage->currentData().toInt());
+    if(mode == BackgroundImageMode::AlbumCover) {
+        const auto source = artworkSourceFromInt(p->m_coverSource->currentData().toInt());
+        if(source == ArtworkSourcePreference::PreferEmbedded) {
+            mode = BackgroundImageMode::AlbumCoverPreferEmbedded;
+        }
+        else if(source == ArtworkSourcePreference::PreferDirectory) {
+            mode = BackgroundImageMode::AlbumCoverPreferDirectory;
+        }
+    }
+
     return {
-        .imageMode       = p->m_backgroundImage->currentData().toInt(),
+        .imageMode       = static_cast<int>(mode),
         .customImage     = p->m_customImage->text(),
         .coverType       = p->m_backgroundCoverType->currentData().toInt(),
         .scaling         = p->m_backgroundScaling->currentData().toInt(),
@@ -305,7 +375,9 @@ void BackgroundConfigWidget::setConfig(const BackgroundConfig& config)
 {
     const QSignalBlocker blocker{this};
 
-    p->m_backgroundImage->setCurrentIndex(std::max(0, p->m_backgroundImage->findData(config.imageMode)));
+    const int mode = config.usesTrackArtwork() ? static_cast<int>(BackgroundImageMode::AlbumCover) : config.imageMode;
+    p->m_backgroundImage->setCurrentIndex(std::max(0, p->m_backgroundImage->findData(mode)));
+    p->m_coverSource->setCurrentIndex(p->m_coverSource->findData(artworkSourceValue(config.coverSource())));
     p->m_customImage->setText(config.customImage);
     p->m_backgroundCoverType->setCurrentIndex(p->m_backgroundCoverType->findData(config.coverType));
     p->m_backgroundTrackPreference->setCurrentIndex(
@@ -318,6 +390,7 @@ void BackgroundConfigWidget::setConfig(const BackgroundConfig& config)
     p->m_backgroundFadeDuration->setValue(config.fadeDuration);
 
     p->updateBackgroundControls();
+    p->alignEffectSliders();
 }
 
 void BackgroundConfigWidget::setOptions(Options options)
@@ -331,7 +404,9 @@ void BackgroundConfigWidget::setOptions(Options options)
             addComboItem(p->m_backgroundImage, tr("Global background"), static_cast<int>(BackgroundImageMode::Global),
                          tr("Use the shared main window background"));
         }
+        p->updateSourceWidths();
         p->updateBackgroundControls();
+        p->alignEffectSliders();
     }
 }
 } // namespace Fooyin

@@ -93,8 +93,13 @@ public:
 
     explicit FilterWidget(ActionManager* actionManager, FilterColumnRegistry* columnRegistry,
                           const CorePluginContext& core, CoverRepository* coverRepository,
-                          TrackSelectionController* selection, QWidget* parent = nullptr);
+                          TrackSelectionController* selection, FilterWidgetType type, QWidget* parent = nullptr);
     ~FilterWidget() override;
+
+    [[nodiscard]] FilterWidgetType widgetType() const;
+    [[nodiscard]] bool hasFixedViewMode() const;
+    [[nodiscard]] bool supportsExpansion() const;
+    [[nodiscard]] ExpandedTreeView::ViewMode defaultViewMode() const;
 
     [[nodiscard]] Id group() const;
     [[nodiscard]] int index() const;
@@ -199,6 +204,7 @@ public:
         std::optional<BrushSource> expansionPlayingRowBrush;
     };
 
+    static ConfigData libraryDefaults(const SettingsManager* settings);
     [[nodiscard]] ConfigData factoryConfig() const;
     [[nodiscard]] ConfigData defaultConfig() const;
     [[nodiscard]] const ConfigData& currentConfig() const;
@@ -236,6 +242,7 @@ protected:
     void timerEvent(QTimerEvent* event) override;
 
 private:
+    [[nodiscard]] ConfigData readConfig(const QJsonObject& layout, ConfigData config) const;
     void setupConnections();
     void traceSortState(const char* event, bool includeRows = false) const;
 
@@ -265,6 +272,7 @@ private:
     void columnChanged(const FilterColumn& changedColumn);
     void columnRemoved(int id);
 
+    const FilterWidgetType m_type;
     ActionManager* m_actionManager;
     FilterColumnRegistry* m_columnRegistry;
     LibraryManager* m_libraryManager;

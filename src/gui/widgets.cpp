@@ -255,7 +255,8 @@ void Widgets::registerWidgets()
     provider->registerWidget(
         u"PlaylistOrganiser"_s,
         [this]() {
-            auto* organiser = new PlaylistOrganiser(m_gui->actionManager(), m_playlistInteractor, m_settings, m_window);
+            auto* organiser = new PlaylistOrganiser(m_gui->actionManager(), m_playlistInteractor,
+                                                    m_gui->trackSelection(), m_coverRepository, m_settings, m_window);
             QObject::connect(organiser, &PlaylistOrganiser::newAutoPlaylistRequested, m_gui,
                              &GuiApplication::createNewAutoPlaylist);
             QObject::connect(organiser, &PlaylistOrganiser::editAutoPlaylistRequested, m_gui,
@@ -272,7 +273,7 @@ void Widgets::registerWidgets()
         [this]() {
             auto* playlistManager
                 = new PlaylistManagerWidget(m_gui->actionManager(), m_playlistController, m_playlistInteractor,
-                                            m_gui->trackSelection(), m_settings, m_window);
+                                            m_gui->trackSelection(), m_coverRepository, m_settings, m_window);
             QObject::connect(playlistManager, &PlaylistManagerWidget::savePlaylistRequested, m_gui,
                              &GuiApplication::savePlaylist);
             QObject::connect(playlistManager, &PlaylistManagerWidget::newAutoPlaylistRequested, m_gui,
@@ -486,6 +487,15 @@ void Widgets::registerWidgets()
     provider->setAppearanceComponents(u"LibraryFilter"_s, Component::ItemView | Component::Header | Component::ScrollBar
                                                               | Component::RubberBand | Component::Frame);
     provider->setSubMenus(u"LibraryFilter"_s, {tr("Filters")});
+
+    const auto registerAlbumBrowser
+        = [this, provider](const QString& key, const QString& name, Filters::FilterWidgetType type) {
+              provider->registerWidget(key, [this, type]() { return m_filterController->createFilter(type); }, name);
+              provider->setAppearanceComponents(key, provider->appearanceComponents(u"LibraryFilter"_s));
+              provider->setSubMenus(key, {tr("Filters")});
+          };
+    registerAlbumBrowser(u"CoverFlow"_s, tr("Cover Flow"), Filters::FilterWidgetType::CoverFlow);
+    registerAlbumBrowser(u"AlbumGrid"_s, tr("Album Grid"), Filters::FilterWidgetType::AlbumGrid);
 
     provider->registerWidget(
         u"TrackViewer"_s,

@@ -232,8 +232,11 @@ QVariant QueueViewerModel::data(const QModelIndex& index, int role) const
             return item->richTitle();
         case QueueViewerItem::RightRichTitle:
             return item->rightRichTitle();
+        case QueueViewerItem::ShowArtwork:
+            return m_showIcon;
         case QueueViewerItem::IsPlaybackIcon:
-            return isPlaying && m_playerController->playState() != Player::PlayState::Stopped;
+            return (isPlaying && m_playerController->playState() != Player::PlayState::Stopped)
+                || item->queueItemId() == m_playerController->stopAfterQueueItemId();
         case Qt::DecorationRole:
             if(isPlaying) {
                 switch(m_playerController->playState()) {
@@ -694,6 +697,11 @@ void QueueViewerModel::setShowCurrent(const bool showCurrent)
 void QueueViewerModel::setShowUpcomingTracks(const bool showUpcomingTracks)
 {
     m_showUpcomingTracks = showUpcomingTracks;
+}
+
+void QueueViewerModel::setCoverSource(std::optional<ArtworkSourcePreference> source)
+{
+    m_coverProvider.setSourcePreference(source);
 }
 
 void QueueViewerModel::setShowIcon(const bool showIcon)

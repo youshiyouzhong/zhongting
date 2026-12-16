@@ -19,6 +19,7 @@
 
 #include "filterwidget.h"
 
+#include "artwork/artworksourcepreference.h"
 #include "expansion/filterexpansionwidget.h"
 #include "filtercolumneditordialog.h"
 #include "filtercolumnregistry.h"
@@ -131,7 +132,6 @@ constexpr auto FilterBackgroundKey                = u"Filters/Background";
 constexpr auto FilterExpansionBackgroundKey       = u"Filters/ExpansionBackground";
 constexpr auto FilterExpansionBackgroundColourKey = u"Filters/ExpansionBackgroundColour";
 
-constexpr auto FilterDisplayKey         = u"Filters/Display";
 constexpr auto FilterCaptionsKey        = u"Filters/Captions";
 constexpr auto FilterArtworkKey         = u"Filters/Artwork";
 constexpr auto FilterShowSummaryKey     = u"Filters/ShowSummary";
@@ -164,8 +164,9 @@ QJsonObject artworkFrameToJson(const ArtworkFrame& frame)
 
 FilterWidget::FilterWidget(ActionManager* actionManager, FilterColumnRegistry* columnRegistry,
                            const CorePluginContext& core, CoverRepository* coverRepository,
-                           TrackSelectionController* selection, QWidget* parent)
+                           TrackSelectionController* selection, FilterWidgetType type, QWidget* parent)
     : FyWidget{parent}
+    , m_type{type}
     , m_actionManager{actionManager}
     , m_columnRegistry{columnRegistry}
     , m_libraryManager{core.libraryManager}
@@ -235,8 +236,17 @@ FilterWidget::FilterWidget(ActionManager* actionManager, FilterColumnRegistry* c
     m_header->setSectionsClickable(true);
     m_header->setContextMenuPolicy(Qt::CustomContextMenu);
 
-    if(const auto column = m_columnRegistry->itemByIndex(0)) {
-        m_columns = {column.value()};
+    if(!hasFixedViewMode()) {
+        if(const auto column = m_columnRegistry->itemByIndex(0)) {
+            m_columns = {column.value()};
+        }
+    }
+    else {
+        for(const int id : {FilterColumnRegistry::Album, FilterColumnRegistry::AlbumArtist}) {
+            if(const auto column = m_columnRegistry->itemById(id)) {
+                m_columns.push_back(*column);
+            }
+        }
     }
 
     m_config = defaultConfig();
@@ -263,6 +273,34 @@ FilterWidget::~FilterWidget()
 {
     m_model->coverProvider()->clearVisibleThumbnailKeys(this);
     Q_EMIT filterDeleted();
+}
+
+FilterWidgetType FilterWidget::widgetType() const
+{
+    return m_type;
+}
+
+bool FilterWidget::hasFixedViewMode() const
+{
+    return m_type != FilterWidgetType::LibraryFilter;
+}
+
+bool FilterWidget::supportsExpansion() const
+{
+    return m_type != FilterWidgetType::CoverFlow;
+}
+
+ExpandedTreeView::ViewMode FilterWidget::defaultViewMode() const
+{
+    switch(m_type) {
+        case FilterWidgetType::LibraryFilter:
+            return ExpandedTreeView::ViewMode::Tree;
+        case FilterWidgetType::AlbumGrid:
+            return ExpandedTreeView::ViewMode::Icon;
+        case FilterWidgetType::CoverFlow:
+            return ExpandedTreeView::ViewMode::CoverFlow;
+    }
+    Q_UNREACHABLE();
 }
 
 Id FilterWidget::group() const
@@ -475,11 +513,23 @@ ScriptContextService* FilterWidget::expansionScriptContext() const
 
 QString FilterWidget::name() const
 {
+    if(m_type == FilterWidgetType::CoverFlow) {
+        return tr("Cover Flow");
+    }
+    if(m_type == FilterWidgetType::AlbumGrid) {
+        return tr("Album Grid");
+    }
     return tr("Library Filter");
 }
 
 QString FilterWidget::layoutName() const
 {
+    if(m_type == FilterWidgetType::CoverFlow) {
+        return u"CoverFlow"_s;
+    }
+    if(m_type == FilterWidgetType::AlbumGrid) {
+        return u"AlbumGrid"_s;
+    }
     return u"LibraryFilter"_s;
 }
 
@@ -623,7 +673,14 @@ void FilterWidget::finalise()
 
     if(!m_columns.empty()) {
         if(m_headerState.isEmpty()) {
-            m_header->setSortIndicator(0, Qt::AscendingOrder);
+            int sortColumn{0};
+            if(hasFixedViewMode()) {
+                const auto artist = std::ranges::find(m_columns, FilterColumnRegistry::AlbumArtist, &FilterColumn::id);
+                if(artist != m_columns.end()) {
+                    sortColumn = static_cast<int>(std::distance(m_columns.begin(), artist));
+                }
+            }
+            m_header->setSortIndicator(sortColumn, Qt::AscendingOrder);
         }
         else {
             traceSortState("Restoring header state");
@@ -654,129 +711,135 @@ void FilterWidget::searchEvent(const SearchRequest& request)
     Q_EMIT searchTextChanged(m_searchStr);
 }
 
+FilterWidget::ConfigData FilterWidget::libraryDefaults(const SettingsManager* settings)
+{
+    ConfigData config{};
+
+    config.doubleClickAction = settings->fileValue(FilterDoubleClickKey, config.doubleClickAction).toInt();
+    config.middleClickAction = settings->fileValue(FilterMiddleClickKey, config.middleClickAction).toInt();
+    config.expansionDoubleClickAction
+        = settings->fileValue(FilterExpansionDoubleClickKey, config.expansionDoubleClickAction).toInt();
+    config.expansionMiddleClickAction
+        = settings->fileValue(FilterExpansionMiddleClickKey, config.expansionMiddleClickAction).toInt();
+    config.sendPlayback = settings->fileValue(FilterSendPlaybackKey, config.sendPlayback).toBool();
+    config.source
+        = static_cast<FilterSource>(settings->fileValue(FilterSourceKey, static_cast<int>(config.source)).toInt());
+    config.playlistEnabled          = settings->fileValue(FilterPlaylistEnabledKey, config.playlistEnabled).toBool();
+    config.autoSwitch               = settings->fileValue(FilterAutoSwitchKey, config.autoSwitch).toBool();
+    config.preservePlaybackPlaylist = settings->fileValue(FilterKeepAliveKey, config.preservePlaybackPlaylist).toBool();
+    config.playlistName             = settings->fileValue(FilterAutoPlaylistKey, config.playlistName).toString();
+    config.restoreState             = settings->fileValue(FilterRestoreStateKey, config.restoreState).toBool();
+    config.rowHeight                = settings->fileValue(FilterRowHeightKey, config.rowHeight).toInt();
+    config.iconSize                 = settings->fileValue(FilterIconSizeKey, config.iconSize).toSize();
+    config.autoFitArtwork           = settings->fileValue(FilterAutoFitArtworkKey, config.autoFitArtwork).toBool();
+    config.artworkScaling           = artworkScalingFromInt(
+        settings->fileValue(FilterArtworkScalingKey, static_cast<int>(config.artworkScaling)).toInt());
+    config.iconHorizontalGap   = settings->fileValue(FilterIconHorizontalGapKey, config.iconHorizontalGap).toInt();
+    config.iconVerticalGap     = settings->fileValue(FilterIconVerticalGapKey, config.iconVerticalGap).toInt();
+    config.artworkCornerRadius = settings->fileValue(FilterArtworkRadiusKey, config.artworkCornerRadius).toInt();
+    loadArtworkFrame(QJsonObject::fromVariantMap(settings->fileValue(FilterArtworkHoverFrameKey).toMap()),
+                     config.artworkHoverFrame);
+    loadArtworkFrame(QJsonObject::fromVariantMap(settings->fileValue(FilterArtworkSelectionFrameKey).toMap()),
+                     config.artworkSelectionFrame);
+    config.highlightHoveredCaptions
+        = settings->fileValue(FilterHighlightHoveredCaptionsKey, config.highlightHoveredCaptions).toBool();
+    config.highlightSelectedCaptions
+        = settings->fileValue(FilterHighlightSelectedCaptionsKey, config.highlightSelectedCaptions).toBool();
+    config.overlayCaptionsOnInteraction
+        = settings->fileValue(FilterOverlayCaptionsKey, config.overlayCaptionsOnInteraction).toBool();
+    config.artworkMargins = Gui::marginsFromJson(
+        QJsonObject::fromVariantMap(settings->fileValue(FilterArtworkMarginsKey).toMap()), config.artworkMargins);
+    config.overrideArtworkMargins
+        = settings->fileValue(FilterOverrideArtworkMarginsKey, config.artworkMargins != ConfigData{}.artworkMargins)
+              .toBool();
+    config.overrideGridMargins = settings->fileValue(FilterOverrideGridMarginsKey, config.overrideGridMargins).toBool();
+    config.gridMargins         = Gui::marginsFromJson(
+        QJsonObject::fromVariantMap(settings->fileValue(FilterGridMarginsKey).toMap()), config.gridMargins);
+    config.expandGroups      = settings->fileValue(FilterExpandGroupsKey, config.expandGroups).toBool();
+    config.expansionPosition = static_cast<ExpandedTreeView::ExpansionPosition>(std::clamp(
+        settings->fileValue(FilterExpansionPositionKey, static_cast<int>(config.expansionPosition)).toInt(), 0, 2));
+    config.expansionAnimated = settings->fileValue(FilterExpansionAnimatedKey, config.expansionAnimated).toBool();
+    config.expansionAnimationDuration = std::clamp(
+        settings->fileValue(FilterExpansionAnimationDurationKey, config.expansionAnimationDuration).toInt(), 50, 2000);
+    config.expansionAlternatingRows
+        = settings->fileValue(FilterExpansionAlternatingRowsKey, config.expansionAlternatingRows).toBool();
+    config.expansionMatchGridMargins
+        = settings->fileValue(FilterExpansionMatchGridMarginsKey, config.expansionMatchGridMargins).toBool();
+    config.expandedArtwork         = settings->fileValue(FilterExpandedArtworkKey, config.expandedArtwork).toBool();
+    config.expansionArtworkMargins = Gui::marginsFromJson(
+        QJsonObject::fromVariantMap(settings->fileValue(FilterExpansionArtworkMarginsKey).toMap()), {10, 10, 10, 10});
+    config.expansionArtworkAutoMargins
+        = settings->fileValue(FilterExpansionArtworkAutoMarginsKey, config.expansionArtworkAutoMargins).toBool();
+    config.expansionArtworkReflection
+        = settings->fileValue(FilterExpansionReflectionKey, config.expansionArtworkReflection).toBool();
+    config.expansionArtworkReflectionHeight = std::clamp(
+        settings->fileValue(FilterExpansionReflectionHeightKey, config.expansionArtworkReflectionHeight).toInt(), 1,
+        100);
+    config.expansionArtworkReflectionOpacity = std::clamp(
+        settings->fileValue(FilterExpansionReflectionOpacityKey, config.expansionArtworkReflectionOpacity).toInt(), 0,
+        100);
+    config.expansionArtworkReflectionGap = std::clamp(
+        settings->fileValue(FilterExpansionReflectionGapKey, config.expansionArtworkReflectionGap).toInt(), 0, 100);
+    config.expansionShowCloseButton
+        = settings->fileValue(FilterExpansionCloseButtonKey, config.expansionShowCloseButton).toBool();
+    config.expansionArtworkOnLeft
+        = settings->fileValue(FilterExpansionArtworkPositionKey, config.expansionArtworkOnLeft).toBool();
+    config.expansionArtworkSize
+        = std::clamp(settings->fileValue(FilterExpansionArtworkSizeKey, config.expansionArtworkSize).toInt(), 50, 200);
+    config.expansionMaximumColumns
+        = std::max(0, settings->fileValue(FilterExpansionMaximumColumnsKey, config.expansionMaximumColumns).toInt());
+    config.expansionMinimumRows
+        = std::max(1, settings->fileValue(FilterExpansionMinimumRowsKey, config.expansionMinimumRows).toInt());
+    config.expansionStretchColumns
+        = settings->fileValue(FilterExpansionStretchColumnsKey, config.expansionStretchColumns).toBool();
+    config.expansionMinimumColumnWidth = std::clamp(
+        settings->fileValue(FilterExpansionMinimumColumnWidthKey, config.expansionMinimumColumnWidth).toInt(), 25, 300);
+    config.expansionScripts.load(QJsonObject::fromVariantMap(settings->fileValue(FilterExpansionScriptsKey).toMap()));
+    config.expansionPlayingRowFont
+        = settings->fileValue(FilterExpansionPlayingRowFontKey, config.expansionPlayingRowFont).toString();
+    config.expansionPlayingRowBrush
+        = readOptionalBrushSource(QJsonValue::fromVariant(settings->fileValue(FilterExpansionPlayingRowColourKey)));
+
+    config.coverFlow.load(QJsonObject::fromVariantMap(settings->fileValue(FilterCoverFlowKey).toMap()));
+    config.background.loadLayout(QJsonObject::fromVariantMap(settings->fileValue(FilterBackgroundKey).toMap()));
+    config.expansionBackground.loadLayout(
+        QJsonObject::fromVariantMap(settings->fileValue(FilterExpansionBackgroundKey).toMap()));
+    config.expansionBackgroundBrush
+        = readOptionalBrushSource(QJsonValue::fromVariant(settings->fileValue(FilterExpansionBackgroundColourKey)));
+
+    config.viewMode = static_cast<ExpandedTreeView::ViewMode>(
+        settings->fileValue(Constants::DisplayKey, static_cast<int>(config.viewMode)).toInt());
+    config.captionDisplay = static_cast<ExpandedTreeView::CaptionDisplay>(
+        settings->fileValue(FilterCaptionsKey, static_cast<int>(config.captionDisplay)).toInt());
+    config.coverType
+        = static_cast<Track::Cover>(settings->fileValue(FilterArtworkKey, static_cast<int>(config.coverType)).toInt());
+    config.showSummary     = settings->fileValue(FilterShowSummaryKey, config.showSummary).toBool();
+    config.showHeader      = settings->fileValue(FilterShowHeaderKey, config.showHeader).toBool();
+    config.showScrollbar   = settings->fileValue(FilterShowScrollbarKey, config.showScrollbar).toBool();
+    config.alternatingRows = settings->fileValue(FilterAlternatingRowsKey, config.alternatingRows).toBool();
+    config.coverSource     = artworkSourceFromInt(
+        settings->fileValue(FilterCoverSourceKey, artworkSourceValue(config.coverSource)).toInt());
+
+    return config;
+}
+
 FilterWidget::ConfigData FilterWidget::factoryConfig() const
 {
-    return {};
+    ConfigData config{};
+    if(hasFixedViewMode()) {
+        config.viewMode    = defaultViewMode();
+        config.showSummary = false;
+    }
+    return config;
 }
 
 FilterWidget::ConfigData FilterWidget::defaultConfig() const
 {
-    auto config{factoryConfig()};
-
-    config.doubleClickAction = m_settings->fileValue(FilterDoubleClickKey, config.doubleClickAction).toInt();
-    config.middleClickAction = m_settings->fileValue(FilterMiddleClickKey, config.middleClickAction).toInt();
-    config.expansionDoubleClickAction
-        = m_settings->fileValue(FilterExpansionDoubleClickKey, config.expansionDoubleClickAction).toInt();
-    config.expansionMiddleClickAction
-        = m_settings->fileValue(FilterExpansionMiddleClickKey, config.expansionMiddleClickAction).toInt();
-    config.sendPlayback = m_settings->fileValue(FilterSendPlaybackKey, config.sendPlayback).toBool();
-    config.source
-        = static_cast<FilterSource>(m_settings->fileValue(FilterSourceKey, static_cast<int>(config.source)).toInt());
-    config.playlistEnabled = m_settings->fileValue(FilterPlaylistEnabledKey, config.playlistEnabled).toBool();
-    config.autoSwitch      = m_settings->fileValue(FilterAutoSwitchKey, config.autoSwitch).toBool();
-    config.preservePlaybackPlaylist
-        = m_settings->fileValue(FilterKeepAliveKey, config.preservePlaybackPlaylist).toBool();
-    config.playlistName   = m_settings->fileValue(FilterAutoPlaylistKey, config.playlistName).toString();
-    config.restoreState   = m_settings->fileValue(FilterRestoreStateKey, config.restoreState).toBool();
-    config.rowHeight      = m_settings->fileValue(FilterRowHeightKey, config.rowHeight).toInt();
-    config.iconSize       = m_settings->fileValue(FilterIconSizeKey, config.iconSize).toSize();
-    config.autoFitArtwork = m_settings->fileValue(FilterAutoFitArtworkKey, config.autoFitArtwork).toBool();
-    config.artworkScaling = artworkScalingFromInt(
-        m_settings->fileValue(FilterArtworkScalingKey, static_cast<int>(config.artworkScaling)).toInt());
-    config.iconHorizontalGap   = m_settings->fileValue(FilterIconHorizontalGapKey, config.iconHorizontalGap).toInt();
-    config.iconVerticalGap     = m_settings->fileValue(FilterIconVerticalGapKey, config.iconVerticalGap).toInt();
-    config.artworkCornerRadius = m_settings->fileValue(FilterArtworkRadiusKey, config.artworkCornerRadius).toInt();
-    loadArtworkFrame(QJsonObject::fromVariantMap(m_settings->fileValue(FilterArtworkHoverFrameKey).toMap()),
-                     config.artworkHoverFrame);
-    loadArtworkFrame(QJsonObject::fromVariantMap(m_settings->fileValue(FilterArtworkSelectionFrameKey).toMap()),
-                     config.artworkSelectionFrame);
-    config.highlightHoveredCaptions
-        = m_settings->fileValue(FilterHighlightHoveredCaptionsKey, config.highlightHoveredCaptions).toBool();
-    config.highlightSelectedCaptions
-        = m_settings->fileValue(FilterHighlightSelectedCaptionsKey, config.highlightSelectedCaptions).toBool();
-    config.overlayCaptionsOnInteraction
-        = m_settings->fileValue(FilterOverlayCaptionsKey, config.overlayCaptionsOnInteraction).toBool();
-    config.artworkMargins = Gui::marginsFromJson(
-        QJsonObject::fromVariantMap(m_settings->fileValue(FilterArtworkMarginsKey).toMap()), config.artworkMargins);
-    config.overrideArtworkMargins
-        = m_settings
-              ->fileValue(FilterOverrideArtworkMarginsKey, config.artworkMargins != factoryConfig().artworkMargins)
-              .toBool();
-    config.overrideGridMargins
-        = m_settings->fileValue(FilterOverrideGridMarginsKey, config.overrideGridMargins).toBool();
-    config.gridMargins = Gui::marginsFromJson(
-        QJsonObject::fromVariantMap(m_settings->fileValue(FilterGridMarginsKey).toMap()), config.gridMargins);
-    config.expandGroups      = m_settings->fileValue(FilterExpandGroupsKey, config.expandGroups).toBool();
-    config.expansionPosition = static_cast<ExpandedTreeView::ExpansionPosition>(std::clamp(
-        m_settings->fileValue(FilterExpansionPositionKey, static_cast<int>(config.expansionPosition)).toInt(), 0, 2));
-    config.expansionAnimated = m_settings->fileValue(FilterExpansionAnimatedKey, config.expansionAnimated).toBool();
-    config.expansionAnimationDuration = std::clamp(
-        m_settings->fileValue(FilterExpansionAnimationDurationKey, config.expansionAnimationDuration).toInt(), 50,
-        2000);
-    config.expansionAlternatingRows
-        = m_settings->fileValue(FilterExpansionAlternatingRowsKey, config.expansionAlternatingRows).toBool();
-    config.expansionMatchGridMargins
-        = m_settings->fileValue(FilterExpansionMatchGridMarginsKey, config.expansionMatchGridMargins).toBool();
-    config.expandedArtwork         = m_settings->fileValue(FilterExpandedArtworkKey, config.expandedArtwork).toBool();
-    config.expansionArtworkMargins = Gui::marginsFromJson(
-        QJsonObject::fromVariantMap(m_settings->fileValue(FilterExpansionArtworkMarginsKey).toMap()), {10, 10, 10, 10});
-    config.expansionArtworkAutoMargins
-        = m_settings->fileValue(FilterExpansionArtworkAutoMarginsKey, config.expansionArtworkAutoMargins).toBool();
-    config.expansionArtworkReflection
-        = m_settings->fileValue(FilterExpansionReflectionKey, config.expansionArtworkReflection).toBool();
-    config.expansionArtworkReflectionHeight = std::clamp(
-        m_settings->fileValue(FilterExpansionReflectionHeightKey, config.expansionArtworkReflectionHeight).toInt(), 1,
-        100);
-    config.expansionArtworkReflectionOpacity = std::clamp(
-        m_settings->fileValue(FilterExpansionReflectionOpacityKey, config.expansionArtworkReflectionOpacity).toInt(), 0,
-        100);
-    config.expansionArtworkReflectionGap = std::clamp(
-        m_settings->fileValue(FilterExpansionReflectionGapKey, config.expansionArtworkReflectionGap).toInt(), 0, 100);
-    config.expansionShowCloseButton
-        = m_settings->fileValue(FilterExpansionCloseButtonKey, config.expansionShowCloseButton).toBool();
-    config.expansionArtworkOnLeft
-        = m_settings->fileValue(FilterExpansionArtworkPositionKey, config.expansionArtworkOnLeft).toBool();
-    config.expansionArtworkSize = std::clamp(
-        m_settings->fileValue(FilterExpansionArtworkSizeKey, config.expansionArtworkSize).toInt(), 50, 200);
-    config.expansionMaximumColumns
-        = std::max(0, m_settings->fileValue(FilterExpansionMaximumColumnsKey, config.expansionMaximumColumns).toInt());
-    config.expansionMinimumRows
-        = std::max(1, m_settings->fileValue(FilterExpansionMinimumRowsKey, config.expansionMinimumRows).toInt());
-    config.expansionStretchColumns
-        = m_settings->fileValue(FilterExpansionStretchColumnsKey, config.expansionStretchColumns).toBool();
-    config.expansionMinimumColumnWidth = std::clamp(
-        m_settings->fileValue(FilterExpansionMinimumColumnWidthKey, config.expansionMinimumColumnWidth).toInt(), 25,
-        300);
-    config.expansionScripts.load(QJsonObject::fromVariantMap(m_settings->fileValue(FilterExpansionScriptsKey).toMap()));
-    config.expansionPlayingRowFont
-        = m_settings->fileValue(FilterExpansionPlayingRowFontKey, config.expansionPlayingRowFont).toString();
-    config.expansionPlayingRowBrush
-        = readOptionalBrushSource(QJsonValue::fromVariant(m_settings->fileValue(FilterExpansionPlayingRowColourKey)));
-
-    config.coverFlow.load(QJsonObject::fromVariantMap(m_settings->fileValue(FilterCoverFlowKey).toMap()));
-    config.background.loadLayout(QJsonObject::fromVariantMap(m_settings->fileValue(FilterBackgroundKey).toMap()));
-    config.expansionBackground.loadLayout(
-        QJsonObject::fromVariantMap(m_settings->fileValue(FilterExpansionBackgroundKey).toMap()));
-    config.expansionBackgroundBrush
-        = readOptionalBrushSource(QJsonValue::fromVariant(m_settings->fileValue(FilterExpansionBackgroundColourKey)));
-
-    config.viewMode = static_cast<ExpandedTreeView::ViewMode>(
-        m_settings->fileValue(FilterDisplayKey, static_cast<int>(config.viewMode)).toInt());
-    config.captionDisplay = static_cast<ExpandedTreeView::CaptionDisplay>(
-        m_settings->fileValue(FilterCaptionsKey, static_cast<int>(config.captionDisplay)).toInt());
-    config.coverType = static_cast<Track::Cover>(
-        m_settings->fileValue(FilterArtworkKey, static_cast<int>(config.coverType)).toInt());
-    config.showSummary     = m_settings->fileValue(FilterShowSummaryKey, config.showSummary).toBool();
-    config.showHeader      = m_settings->fileValue(FilterShowHeaderKey, config.showHeader).toBool();
-    config.showScrollbar   = m_settings->fileValue(FilterShowScrollbarKey, config.showScrollbar).toBool();
-    config.alternatingRows = m_settings->fileValue(FilterAlternatingRowsKey, config.alternatingRows).toBool();
-    const int coverSource
-        = m_settings->fileValue(FilterCoverSourceKey, config.coverSource ? static_cast<int>(*config.coverSource) : -1)
-              .toInt();
-    config.coverSource
-        = coverSource < 0 ? std::nullopt : std::optional{static_cast<ArtworkSourcePreference>(coverSource)};
-
-    return config;
+    if(hasFixedViewMode()) {
+        return readConfig(QJsonObject::fromVariantMap(m_settings->fileValue(layoutName() + u"/Defaults"_s).toMap()),
+                          factoryConfig());
+    }
+    return libraryDefaults(m_settings);
 }
 
 const FilterWidget::ConfigData& FilterWidget::currentConfig() const
@@ -786,6 +849,13 @@ const FilterWidget::ConfigData& FilterWidget::currentConfig() const
 
 void FilterWidget::saveDefaults(const ConfigData& config) const
 {
+    if(hasFixedViewMode()) {
+        QJsonObject layout;
+        saveConfigToLayout(config, layout);
+        m_settings->fileSet(layoutName() + u"/Defaults"_s, layout.toVariantMap());
+        return;
+    }
+
     m_settings->fileSet(FilterDoubleClickKey, config.doubleClickAction);
     m_settings->fileSet(FilterMiddleClickKey, config.middleClickAction);
     m_settings->fileSet(FilterExpansionDoubleClickKey, config.expansionDoubleClickAction);
@@ -855,18 +925,23 @@ void FilterWidget::saveDefaults(const ConfigData& config) const
                         config.expansionBackgroundBrush
                             ? QVariant{brushSourceToJson(*config.expansionBackgroundBrush).toVariantMap()}
                             : QVariant{});
-    m_settings->fileSet(FilterDisplayKey, static_cast<int>(config.viewMode));
+    m_settings->fileSet(Constants::DisplayKey, static_cast<int>(config.viewMode));
     m_settings->fileSet(FilterCaptionsKey, static_cast<int>(config.captionDisplay));
     m_settings->fileSet(FilterArtworkKey, static_cast<int>(config.coverType));
     m_settings->fileSet(FilterShowSummaryKey, config.showSummary);
     m_settings->fileSet(FilterShowHeaderKey, config.showHeader);
     m_settings->fileSet(FilterShowScrollbarKey, config.showScrollbar);
     m_settings->fileSet(FilterAlternatingRowsKey, config.alternatingRows);
-    m_settings->fileSet(FilterCoverSourceKey, config.coverSource ? static_cast<int>(*config.coverSource) : -1);
+    m_settings->fileSet(FilterCoverSourceKey, artworkSourceValue(config.coverSource));
 }
 
 void FilterWidget::clearSavedDefaults() const
 {
+    if(hasFixedViewMode()) {
+        m_settings->fileRemove(layoutName() + u"/Defaults"_s);
+        return;
+    }
+
     m_settings->fileRemove(FilterDoubleClickKey);
     m_settings->fileRemove(FilterMiddleClickKey);
     m_settings->fileRemove(FilterExpansionDoubleClickKey);
@@ -921,7 +996,7 @@ void FilterWidget::clearSavedDefaults() const
     m_settings->fileRemove(FilterExpansionBackgroundKey);
     m_settings->fileRemove(FilterExpansionBackgroundColourKey);
     m_settings->fileRemove(FilterCoverFlowKey);
-    m_settings->fileRemove(FilterDisplayKey);
+    m_settings->fileRemove(Constants::DisplayKey);
     m_settings->fileRemove(FilterCaptionsKey);
     m_settings->fileRemove(FilterArtworkKey);
     m_settings->fileRemove(FilterShowSummaryKey);
@@ -934,6 +1009,17 @@ void FilterWidget::clearSavedDefaults() const
 void FilterWidget::applyConfig(const ConfigData& config)
 {
     auto validated{config};
+
+    if(hasFixedViewMode()) {
+        validated.viewMode    = defaultViewMode();
+        validated.showSummary = false;
+        if(!supportsExpansion()) {
+            validated.expandGroups = false;
+        }
+    }
+    else if(validated.viewMode != ExpandedTreeView::ViewMode::Icon) {
+        validated.viewMode = ExpandedTreeView::ViewMode::Tree;
+    }
 
     validated.coverFlow.frameWidth
         = std::max(validated.artworkHoverFrame.enabled ? validated.artworkHoverFrame.width : 0,
@@ -954,10 +1040,6 @@ void FilterWidget::applyConfig(const ConfigData& config)
                 *action = static_cast<int>(TrackAction::Play);
             }
         }
-    }
-    if(validated.viewMode != ExpandedTreeView::ViewMode::Tree && validated.viewMode != ExpandedTreeView::ViewMode::Icon
-       && validated.viewMode != ExpandedTreeView::ViewMode::CoverFlow) {
-        validated.viewMode = ExpandedTreeView::ViewMode::Tree;
     }
     if(validated.captionDisplay != ExpandedTreeView::CaptionDisplay::None
        && validated.captionDisplay != ExpandedTreeView::CaptionDisplay::Bottom
@@ -1158,8 +1240,11 @@ void FilterWidget::applyConfig(const ConfigData& config)
 
 FilterWidget::ConfigData FilterWidget::configFromLayout(const QJsonObject& layout) const
 {
-    ConfigData config{defaultConfig()};
+    return readConfig(layout, defaultConfig());
+}
 
+FilterWidget::ConfigData FilterWidget::readConfig(const QJsonObject& layout, ConfigData config) const
+{
     config.doubleClickAction = layout.value("DoubleClickAction"_L1).toInt(config.doubleClickAction);
     config.middleClickAction = layout.value("MiddleClickAction"_L1).toInt(config.middleClickAction);
     config.expansionDoubleClickAction
@@ -1262,10 +1347,7 @@ FilterWidget::ConfigData FilterWidget::configFromLayout(const QJsonObject& layou
     config.showHeader      = layout.value("ShowHeader"_L1).toBool(config.showHeader);
     config.showScrollbar   = layout.value("ShowScrollbar"_L1).toBool(config.showScrollbar);
     config.alternatingRows = layout.value("AlternatingRows"_L1).toBool(config.alternatingRows);
-    const int coverSource
-        = layout.value("Source"_L1).toInt(config.coverSource ? static_cast<int>(*config.coverSource) : -1);
-    config.coverSource
-        = coverSource < 0 ? std::nullopt : std::optional{static_cast<ArtworkSourcePreference>(coverSource)};
+    config.coverSource = artworkSourceFromInt(layout.value("Source"_L1).toInt(artworkSourceValue(config.coverSource)));
 
     return config;
 }
@@ -1342,7 +1424,7 @@ void FilterWidget::saveConfigToLayout(const ConfigData& config, QJsonObject& lay
     layout["ShowHeader"_L1]                = config.showHeader;
     layout["ShowScrollbar"_L1]             = config.showScrollbar;
     layout["AlternatingRows"_L1]           = config.alternatingRows;
-    layout["Source"_L1]                    = config.coverSource ? static_cast<int>(*config.coverSource) : -1;
+    layout["Source"_L1]                    = artworkSourceValue(config.coverSource);
 }
 
 void FilterWidget::openConfigDialog()
@@ -2182,12 +2264,11 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
     auto* displayArtLeft    = new QAction(FilterWidget::tr("Artwork (right labels)"), displayGroup);
     auto* displayArtOverlay = new QAction(FilterWidget::tr("Artwork (overlay labels)"), displayGroup);
     auto* displayArtNone    = new QAction(FilterWidget::tr("Artwork (no labels)"), displayGroup);
-    auto* displayCoverFlow  = new QAction(FilterWidget::tr("Cover flow"), displayGroup);
     auto* coverFront        = new QAction(FilterWidget::tr("Front cover"), coverGroup);
     auto* coverBack         = new QAction(FilterWidget::tr("Back cover"), coverGroup);
     auto* coverArtist       = new QAction(FilterWidget::tr("Artist"), coverGroup);
-    auto* sourceEmbedded    = new QAction(FilterWidget::tr("Use embedded covers"), sourceGroup);
-    auto* sourceDirectory   = new QAction(FilterWidget::tr("Use directory covers"), sourceGroup);
+    auto* sourceEmbedded    = new QAction(FilterWidget::tr("Prefer embedded artwork"), sourceGroup);
+    auto* sourceDirectory   = new QAction(FilterWidget::tr("Prefer directory artwork"), sourceGroup);
     auto* sourceDefault     = new QAction(FilterWidget::tr("Use default source"), sourceGroup);
 
     displayList->setCheckable(true);
@@ -2195,7 +2276,6 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
     displayArtLeft->setCheckable(true);
     displayArtOverlay->setCheckable(true);
     displayArtNone->setCheckable(true);
-    displayCoverFlow->setCheckable(true);
     coverFront->setCheckable(true);
     coverBack->setCheckable(true);
     coverArtist->setCheckable(true);
@@ -2213,9 +2293,6 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
 
     if(currentMode == ViewMode::Tree) {
         displayList->setChecked(true);
-    }
-    else if(currentMode == ViewMode::CoverFlow) {
-        displayCoverFlow->setChecked(true);
     }
     else if(currentCaptions == CaptionDisplay::Bottom) {
         displayArtBottom->setChecked(true);
@@ -2280,12 +2357,6 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
         config.captionDisplay = CaptionDisplay::None;
         applyConfig(config);
     });
-    QObject::connect(displayCoverFlow, &QAction::triggered, this, [this]() {
-        auto config{m_config};
-        config.viewMode       = ViewMode::CoverFlow;
-        config.captionDisplay = CaptionDisplay::Bottom;
-        applyConfig(config);
-    });
     QObject::connect(coverFront, &QAction::triggered, this, [this]() {
         auto config{m_config};
         config.coverType = Track::Cover::Front;
@@ -2320,7 +2391,6 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
     auto* expandGroups = new QAction(tr("Expand selected group"), displayMenu);
     expandGroups->setCheckable(true);
     expandGroups->setChecked(m_config.expandGroups);
-    expandGroups->setEnabled(currentMode != ViewMode::CoverFlow);
     QObject::connect(expandGroups, &QAction::toggled, this, [this](bool checked) {
         auto config         = m_config;
         config.expandGroups = checked;
@@ -2365,6 +2435,16 @@ void FilterWidget::addDisplayMenu(QMenu* menu)
         config.alternatingRows = checked;
         applyConfig(config);
     });
+
+    if(hasFixedViewMode()) {
+        displayList->setVisible(false);
+        displaySummary->setVisible(false);
+    }
+    if(!supportsExpansion()) {
+        displayGroup->setVisible(false);
+        expandGroups->setVisible(false);
+        alternatingRows->setVisible(false);
+    }
 
     displayMenu->addActions(displayGroup->actions());
     displayMenu->addSeparator();

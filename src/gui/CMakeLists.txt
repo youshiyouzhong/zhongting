@@ -117,6 +117,7 @@ set(SOURCES
     artwork/artworkrow.h
     artwork/artworksaveutils.cpp
     artwork/artworksaveutils.h
+    artwork/artworksourcepreference.h
     artwork/artworkviewerdialog.cpp
     artwork/artworkviewerdialog.h
     artwork/discartwork.cpp
@@ -399,6 +400,8 @@ set(SOURCES
     playlist/editableplaylistsession.cpp
     playlist/editableplaylistsession.h
     playlist/editableplaylistsessionhost.h
+    playlist/manager/playlistmanagerconfigwidget.cpp
+    playlist/manager/playlistmanagerconfigwidget.h
     playlist/manager/playlistmanagerdelegate.cpp
     playlist/manager/playlistmanagerdelegate.h
     playlist/manager/playlistmanagermodel.cpp
@@ -822,6 +825,10 @@ set(SOURCES
     verification/verificationcontroller.cpp
     verification/verificationcontroller.h
     widgetfilter.cpp
+    widgetmigration.cpp
+    widgetmigration.h
+    widgetpresets.cpp
+    widgetpresets.h
     widgetprovider.cpp
     widgets.cpp
     widgets.h

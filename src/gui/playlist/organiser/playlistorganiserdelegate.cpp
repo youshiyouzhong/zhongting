@@ -23,6 +23,7 @@
 
 #include <gui/brushsource.h>
 #include <gui/guiutils.h>
+#include <gui/iconloader.h>
 #include <gui/scripting/richtext.h>
 #include <gui/widgets/widgetbackground.h>
 
@@ -41,6 +42,7 @@ void PlaylistOrganiserDelegate::paint(QPainter* painter, const QStyleOptionViewI
     QStyleOptionViewItem opt{option};
     initStyleOption(&opt, index);
     opt.decorationSize = option.decorationSize;
+    opt.decorationSize.setHeight(std::min(opt.decorationSize.height(), opt.rect.height()));
 
     const QStyle* style = option.widget ? option.widget->style() : QApplication::style();
     opt.text.clear();
@@ -63,9 +65,13 @@ void PlaylistOrganiserDelegate::paint(QPainter* painter, const QStyleOptionViewI
         WidgetBackground::drawItemBackground(painter, background);
         opt.backgroundBrush = Qt::NoBrush;
     }
-    style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, option.widget);
-
     const QRect textRect = Gui::itemViewTextRect(opt);
+    const QRect iconRect
+        = opt.icon.isNull() ? QRect{} : style->subElementRect(QStyle::SE_ItemViewItemDecoration, &opt, opt.widget);
+    const QIcon icon = std::exchange(opt.icon, {});
+
+    style->drawControl(QStyle::CE_ItemViewItem, &opt, painter, opt.widget);
+    Gui::drawItemViewIcon(painter, opt, icon, iconRect, opt.decorationAlignment);
 
     const QSize rightSize = Utils::richTextNaturalSize(opt, rightRichText);
 
@@ -114,6 +120,6 @@ QSize PlaylistOrganiserDelegate::sizeHint(const QStyleOptionViewItem& option, co
                                 + (rightSize.width() > 0 ? textGap + RightContentPadding : 0),
                             std::max(leftSize.height(), rightSize.height())};
 
-    return Gui::itemViewTextSizeHint(opt, contentSize);
+    return Utils::textSizeHintWithIcon(opt, contentSize);
 }
 } // namespace Fooyin
