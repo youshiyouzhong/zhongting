@@ -26,6 +26,8 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QResizeEvent>
+#include <QTextLayout>
+#include <QTextOption>
 #include <QVariantAnimation>
 
 #include <algorithm>
@@ -36,8 +38,14 @@
 namespace Fooyin::NowPlaying {
 namespace {
 constexpr int HorizontalPadding = 12;
-constexpr int LineGap           = 16;
+constexpr int LineGap           = 14;
 constexpr int ScrollDuration    = 420;
+constexpr int MinScrollDuration = 260;
+constexpr int MaxScrollDuration = 700;
+
+constexpr int ActiveFontPx     = 24;
+constexpr int InactiveFontPx   = 16;
+constexpr qreal TranslationReduction = 0.84;
 } // namespace
 
 LyricScroller::LyricScroller(QWidget* parent)
@@ -47,9 +55,7 @@ LyricScroller::LyricScroller(QWidget* parent)
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
-    m_activeFont.setPixelSize(24);
-    m_activeFont.setWeight(QFont::DemiBold);
-    m_inactiveFont.setPixelSize(16);
+    rebuildFonts();
 
     m_animation->setDuration(ScrollDuration);
     m_animation->setEasingCurve(QEasingCurve::OutCubic);
@@ -58,6 +64,41 @@ LyricScroller::LyricScroller(QWidget* parent)
         m_offset = value.toReal();
         update();
     });
+}
+
+void LyricScroller::rebuildFonts()
+{
+    m_activeFont.setPixelSize(std::max(12, qRound(ActiveFontPx * m_scale)));
+    m_activeFont.setWeight(QFont::DemiBold);
+    m_inactiveFont.setPixelSize(std::max(10, qRound(InactiveFontPx * m_scale)));
+}
+
+void LyricScroller::setScaleFactor(qreal scale)
+{
+    const qreal clamped = std::clamp(scale, 1.0, 2.0);
+    if(qFuzzyCompare(clamped, m_scale)) {
+        return;
+    }
+
+    m_scale = clamped;
+    rebuildFonts();
+    rebuildLayout();
+    update();
+}
+
+void LyricScroller::setOffset(int offsetMs)
+{
+    if(offsetMs == m_manualOffset) {
+        return;
+    }
+
+    m_manualOffset = offsetMs;
+    setPosition(m_rawPosition);
+}
+
+int LyricScroller::offset() const
+{
+    return m_manualOffset;
 }
 
 void LyricScroller::setLyrics(const QVector<LyricLine>& lines, bool synchronised)
@@ -69,6 +110,8 @@ void LyricScroller::setLyrics(const QVector<LyricLine>& lines, bool synchronised
     m_offset       = 0.0;
 
     m_animation->stop();
+
+    rebuildLayout();
 
     if(m_synchronised && !m_lines.empty()) {
         setCurrentIndex(0, false);
@@ -84,6 +127,14 @@ void LyricScroller::clearLyrics()
 
 void LyricScroller::setPosition(uint64_t ms)
 {
+    m_rawPosition = ms;
+
+    const uint64_t effective
+        = (ms > static_cast<uint64_t>(std::max(0, m_manualOffset))
+               ? ms - static_cast<uint64_t>(std::max(0, m_manualOffset))
+               : 0U);
+    m_position = effective;
+
     if(!m_synchronised || m_lines.empty()) {
         return;
     }
@@ -94,7 +145,7 @@ void LyricScroller::setPosition(uint64_t ms)
 
     while(low <= high) {
         const int mid = (low + high) / 2;
-        if(m_lines.at(mid).time <= ms) {
+        if(m_lines.at(mid).time <= effective) {
             index = mid;
             low   = mid + 1;
         }
@@ -107,40 +158,128 @@ void LyricScroller::setPosition(uint64_t ms)
         index = 0;
     }
 
+    const bool changed = index != m_current;
     setCurrentIndex(index, true);
+
+    // Word timings advance between lines, so the active line repaints on its own as well.
+    if(changed || !m_lines.at(m_current).words.isEmpty()) {
+        update();
+    }
 }
 
-int LyricScroller::rowHeight() const
+QFont LyricScroller::fontForLine(int index) const
 {
-    const QFontMetrics metrics{m_activeFont};
-    return metrics.height() + LineGap;
+    return (index == m_current) ? m_activeFont : m_inactiveFont;
+}
+
+qreal LyricScroller::wrappedHeight(const LyricLine& line, const QFont& font, int width, qreal translationScale) const
+{
+    const int maxWidth = width - HorizontalPadding * 2;
+    if(maxWidth <= 0) {
+        return static_cast<qreal>(QFontMetrics{font}.height());
+    }
+
+    const int textRows = [&]() {
+        QTextLayout layout{line.text, font};
+        QTextOption option;
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
+
+        layout.beginLayout();
+        qreal height{0.0};
+        int rows{0};
+        while(true) {
+            QTextLine textLine = layout.createLine();
+            if(!textLine.isValid()) {
+                break;
+            }
+            textLine.setLineWidth(static_cast<qreal>(maxWidth));
+            height += textLine.height();
+            ++rows;
+        }
+        layout.endLayout();
+
+        return qMax(rows, 1);
+    }();
+
+    qreal height = static_cast<qreal>(textRows) * static_cast<qreal>(QFontMetrics{font}.height());
+
+    if(!line.translation.isEmpty()) {
+        QFont translationFont{font};
+        translationFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * translationScale)));
+        height += static_cast<qreal>(QFontMetrics{translationFont}.height());
+    }
+
+    return height;
+}
+
+void LyricScroller::rebuildLayout()
+{
+    m_rowTops.clear();
+    m_rowHeights.clear();
+
+    if(m_lines.empty() || !m_synchronised) {
+        return;
+    }
+
+    m_rowTops.reserve(m_lines.size());
+    m_rowHeights.reserve(m_lines.size());
+
+    qreal top{0.0};
+    const int maxWidth = width();
+
+    for(int i{0}; i < m_lines.size(); ++i) {
+        const QFont font = fontForLine(i);
+        const qreal height
+            = std::max(wrappedHeight(m_lines.at(i), font, maxWidth, TranslationReduction),
+                       static_cast<qreal>(QFontMetrics{m_activeFont}.height()))
+            + static_cast<qreal>(LineGap);
+
+        m_rowTops.push_back(top);
+        m_rowHeights.push_back(height);
+        top += height;
+    }
 }
 
 qreal LyricScroller::lineCentre(int index) const
 {
-    const qreal row = rowHeight();
-    return static_cast<qreal>(index) * row + row / 2.0;
+    if(index < 0 || index >= m_rowTops.size()) {
+        return 0.0;
+    }
+
+    return m_rowTops.at(index) + (m_rowHeights.at(index) / 2.0);
 }
 
 int LyricScroller::indexAt(int y) const
 {
-    if(m_lines.empty()) {
-        return -1;
-    }
-
-    const qreal row = rowHeight();
-    if(row <= 0.0) {
+    if(m_lines.empty() || m_rowTops.isEmpty()) {
         return -1;
     }
 
     const qreal contentY = static_cast<qreal>(y) - static_cast<qreal>(height()) / 2.0 + m_offset;
-    const auto index     = static_cast<int>(std::floor(contentY / row));
 
-    return std::clamp(index, 0, static_cast<int>(m_lines.size()) - 1);
+    int low{0};
+    int high{static_cast<int>(m_rowTops.size()) - 1};
+    int result{0};
+
+    while(low <= high) {
+        const int mid = (low + high) / 2;
+        if(m_rowTops.at(mid) <= contentY) {
+            result = mid;
+            low    = mid + 1;
+        }
+        else {
+            high = mid - 1;
+        }
+    }
+
+    return std::clamp(result, 0, static_cast<int>(m_lines.size()) - 1);
 }
 
 void LyricScroller::setCurrentIndex(int index, bool animate)
 {
+    const int previous = m_current;
+
     if(index == m_current) {
         return;
     }
@@ -150,9 +289,14 @@ void LyricScroller::setCurrentIndex(int index, bool animate)
     if(!m_synchronised || m_current < 0) {
         m_animation->stop();
         m_offset = 0.0;
+        rebuildLayout();
         update();
         return;
     }
+
+    // The active line uses a larger face, so the rows around it grow: heights have to be recomputed
+    // before the target offset is taken from the new layout.
+    rebuildLayout();
 
     const qreal target = lineCentre(m_current);
 
@@ -163,7 +307,10 @@ void LyricScroller::setCurrentIndex(int index, bool animate)
         return;
     }
 
+    const int distance = (previous >= 0) ? std::abs(m_current - previous) : 1;
     m_animation->stop();
+    m_animation->setDuration(
+        std::clamp(ScrollDuration + (distance - 1) * 45, MinScrollDuration, MaxScrollDuration));
     m_animation->setStartValue(m_offset);
     m_animation->setEndValue(target);
     m_animation->start();
@@ -180,9 +327,24 @@ void LyricScroller::paintEvent(QPaintEvent* event)
     const auto colours = pageColours();
 
     if(m_lines.empty()) {
+        const QFontMetrics metrics{m_inactiveFont};
         painter.setFont(m_inactiveFont);
         painter.setPen(withAlpha(colours.text, 150));
-        painter.drawText(rect(), Qt::AlignCenter, QStringLiteral("暂无歌词"));
+        painter.drawText(rect().adjusted(0, 0, 0, -metrics.height() - 6), Qt::AlignCenter,
+                         QStringLiteral("未找到歌词"));
+
+        QFont hintFont{m_inactiveFont};
+        hintFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(m_inactiveFont.pixelSize()) * 0.72)));
+        painter.setFont(hintFont);
+        painter.setPen(withAlpha(colours.text, 108));
+        painter.drawText(rect().adjusted(HorizontalPadding, metrics.height() + 6, -HorizontalPadding, 0),
+                         Qt::AlignHCenter | Qt::AlignTop,
+                         QStringLiteral("可在「设置 → 插件 → 歌词」中配置歌词来源"));
+        return;
+    }
+
+    const int maxWidth = width() - HorizontalPadding * 2;
+    if(maxWidth <= 0) {
         return;
     }
 
@@ -192,30 +354,56 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             text += line.text;
             text += QLatin1Char('\n');
         }
+        text = text.trimmed();
+
+        // Plain lyrics have no timings, so they are drawn as one wrapped block rather than scrolled.
+        const QFontMetrics metrics{m_inactiveFont};
+        const QRect bounds
+            = metrics.boundingRect(QRect{HorizontalPadding, 0, maxWidth, 100000}, Qt::AlignHCenter | Qt::TextWordWrap,
+                                   text);
 
         painter.setFont(m_inactiveFont);
         painter.setPen(withAlpha(colours.text, 190));
-        painter.drawText(rect().adjusted(HorizontalPadding, HorizontalPadding, -HorizontalPadding, -HorizontalPadding),
-                         Qt::AlignHCenter | Qt::AlignVCenter | Qt::TextWordWrap, text.trimmed());
+        painter.drawText(QRect{HorizontalPadding, std::max(0, (height() - bounds.height()) / 2), maxWidth,
+                               bounds.height()},
+                         Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
         return;
     }
 
-    const int row      = rowHeight();
     const qreal centre = static_cast<qreal>(height()) / 2.0;
-    const int maxWidth = width() - HorizontalPadding * 2;
 
-    for(int i{0}; i < m_lines.size(); ++i) {
-        const qreal y = lineCentre(i) - m_offset + centre;
+    // Only rows that intersect the widget are laid out, so a long file costs the same as a short one.
+    int first{0};
+    {
+        int low{0};
+        int high{static_cast<int>(m_rowTops.size()) - 1};
+        const qreal top = m_offset - centre;
+        while(low <= high) {
+            const int mid = (low + high) / 2;
+            if(m_rowTops.at(mid) + m_rowHeights.at(mid) < top) {
+                low = mid + 1;
+            }
+            else {
+                first = std::max(0, mid - 1);
+                high = mid - 1;
+            }
+        }
+    }
 
-        if(y < -row || y > height() + row) {
+    for(int i{first}; i < m_lines.size(); ++i) {
+        const qreal rowTop = m_rowTops.at(i) - m_offset + centre;
+
+        if(rowTop > static_cast<qreal>(height())) {
+            break;
+        }
+        if(rowTop + m_rowHeights.at(i) < 0.0) {
             continue;
         }
 
-        const bool active  = i == m_current;
-        const int distance = std::abs(i - m_current);
-
-        const QFont font = active ? m_activeFont : m_inactiveFont;
-        painter.setFont(font);
+        const LyricLine& line = m_lines.at(i);
+        const bool active     = i == m_current;
+        const int distance    = std::abs(i - m_current);
+        const QFont font      = fontForLine(i);
 
         int alpha = std::clamp(190 - distance * 20, 96, 190);
         if(!active && i == m_hovered) {
@@ -225,20 +413,97 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             alpha = 250;
         }
 
-        const QFontMetrics metrics{font};
-        const QString text = metrics.elidedText(m_lines.at(i).text, Qt::ElideRight, maxWidth);
-        const QRectF textRect{0.0, y - static_cast<qreal>(row) / 2.0, static_cast<qreal>(width()),
-                              static_cast<qreal>(row)};
+        QTextLayout layout{line.text, font};
+        QTextOption option;
+        option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        layout.setTextOption(option);
 
-        if(active) {
-            // The halo separates the singing line from whatever the artwork puts behind it: a dark
-            // shade under a dark theme, the page's own paper tone under a light one.
-            painter.setPen(colours.lightPage() ? withAlpha(colours.window, 150) : QColor{0, 0, 0, 120});
-            painter.drawText(textRect.translated(0.0, 1.0), Qt::AlignCenter, text);
+        layout.beginLayout();
+        QVector<QTextLine> textLines;
+        qreal textHeight{0.0};
+        while(true) {
+            QTextLine textLine = layout.createLine();
+            if(!textLine.isValid()) {
+                break;
+            }
+            textLine.setLineWidth(static_cast<qreal>(maxWidth));
+            textLines.push_back(textLine);
+            textHeight += textLine.height();
+        }
+        layout.endLayout();
+
+        QFont translationFont{font};
+        translationFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * TranslationReduction)));
+        const qreal translationHeight
+            = line.translation.isEmpty() ? 0.0 : static_cast<qreal>(QFontMetrics{translationFont}.height());
+
+        qreal y = rowTop
+                + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
+
+        const bool singleRow = textLines.size() == 1;
+
+        for(QTextLine textLine : std::as_const(textLines)) {
+            const qreal lineX
+                = HorizontalPadding + (static_cast<qreal>(maxWidth) - textLine.naturalTextWidth()) / 2.0;
+            textLine.setPosition(QPointF{lineX, y});
+            y += textLine.height();
         }
 
-        painter.setPen(withAlpha(colours.text, alpha));
-        painter.drawText(textRect, Qt::AlignCenter, text);
+        if(active) {
+            painter.save();
+            painter.setPen(QColor{0, 0, 0, colours.lightPage() ? 40 : 70});
+            painter.translate(0.0, 1.0);
+            layout.draw(&painter, QPointF{0.0, 0.0});
+            painter.restore();
+        }
+
+        const bool wordSung = active && singleRow && !line.words.isEmpty() && m_position > 0;
+
+        if(wordSung) {
+            // A dim pass under the sung part keeps the unsung words readable while the sung ones
+            // light up, which is what makes the line feel like it is being sung.
+            painter.setPen(withAlpha(colours.text, 150));
+            layout.draw(&painter, QPointF{0.0, 0.0});
+
+            const QTextLine& textLine = textLines.front();
+            const qreal lineX = HorizontalPadding + (static_cast<qreal>(maxWidth) - textLine.naturalTextWidth()) / 2.0;
+
+            const QFontMetricsF metrics{font};
+            qreal highlightWidth{0.0};
+            for(const LyricWord& word : line.words) {
+                if(word.time > m_position) {
+                    break;
+                }
+                highlightWidth += metrics.horizontalAdvance(word.text);
+            }
+
+            if(highlightWidth > 0.0) {
+                painter.save();
+                painter.setClipRect(QRectF{lineX, rowTop, highlightWidth, textHeight + 2.0});
+                painter.setPen(withAlpha(colours.text, 250));
+                layout.draw(&painter, QPointF{0.0, 0.0});
+                painter.restore();
+            }
+        }
+        else {
+            painter.setPen(withAlpha(colours.text, alpha));
+            layout.draw(&painter, QPointF{0.0, 0.0});
+        }
+
+        if(!line.translation.isEmpty()) {
+            QFont translationFont{font};
+            translationFont.setPixelSize(
+                std::max(9, qRound(static_cast<qreal>(font.pixelSize()) * TranslationReduction)));
+
+            const QString translation
+                = QFontMetrics{translationFont}.elidedText(line.translation, Qt::ElideRight, maxWidth);
+
+            painter.setFont(translationFont);
+            painter.setPen(withAlpha(colours.text, active ? 190 : std::max(90, alpha - 40)));
+            painter.drawText(QRectF{0.0, y, static_cast<qreal>(width()),
+                                    static_cast<qreal>(QFontMetrics{translationFont}.height())},
+                             Qt::AlignHCenter | Qt::AlignTop, translation);
+        }
     }
 }
 
@@ -284,6 +549,7 @@ void LyricScroller::resizeEvent(QResizeEvent* event)
 
     // Keep the active line centred after a resize instead of animating from a stale offset.
     m_animation->stop();
+    rebuildLayout();
     if(m_synchronised && m_current >= 0) {
         m_offset = lineCentre(m_current);
     }

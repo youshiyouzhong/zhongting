@@ -42,7 +42,10 @@ if(WIN32)
     set(CPACK_PACKAGE_ICON "${CMAKE_SOURCE_DIR}/data/icons\\\\fooyin.ico")
     set(CPACK_NSIS_MUI_ICON "${CMAKE_SOURCE_DIR}/data/icons\\\\fooyin.ico")
     set(CPACK_NSIS_URL_INFO_ABOUT "https://youshiyouzhong.com/zhongting/")
-    set(CPACK_NSIS_INSTALLED_ICON_NAME "${CPACK_PACKAGE_NAME}{CMAKE_EXECUTABLE_SUFFIX}")
+    # 安装界面与「程序和功能」列表显示中文名称，安装目录与可执行文件仍使用 zhongting
+    set(CPACK_NSIS_PACKAGE_NAME "终听")
+    set(CPACK_NSIS_DISPLAY_NAME "终听")
+    set(CPACK_NSIS_INSTALLED_ICON_NAME "${CPACK_PACKAGE_NAME}.exe")
     set(CPACK_NSIS_MUI_FINISHPAGE_RUN "${CPACK_PACKAGE_NAME}.exe")
     set(CPACK_COMPONENTS_ALL fooyin)
 

@@ -1076,6 +1076,33 @@ void GuiApplication::initialiseTray()
 
     m_settings->subscribe<Settings::Gui::Internal::ShowTrayIcon>(this,
                                                                  [this](bool show) { m_trayIcon->setVisible(show); });
+
+    const auto updateTrayTooltip = [this]() {
+        const bool playing = m_playerController->playState() != Player::PlayState::Stopped;
+        const Track track  = m_playerController->currentTrack();
+
+        if(!playing || !track.isValid()) {
+            m_trayIcon->setToolTip(u"终听 · 中听 · 众听"_s);
+            return;
+        }
+
+        const QString artist = track.artist();
+        const QString title  = track.effectiveTitle();
+
+        if(artist.isEmpty()) {
+            m_trayIcon->setToolTip(title);
+        }
+        else if(title.isEmpty()) {
+            m_trayIcon->setToolTip(artist);
+        }
+        else {
+            m_trayIcon->setToolTip(artist + u" - "_s + title);
+        }
+    };
+
+    QObject::connect(m_playerController, &PlayerController::playStateChanged, this, updateTrayTooltip);
+    QObject::connect(m_playerController, &PlayerController::currentTrackChanged, this, updateTrayTooltip);
+    updateTrayTooltip();
 }
 
 void GuiApplication::updateWindowTitle()

@@ -26,25 +26,39 @@ namespace Fooyin {
 class Track;
 
 namespace NowPlaying {
-struct LyricLine
+/*! One timed word inside a line, used by enhanced LRC/QRC-style lyrics to highlight as it is sung. */
+struct LyricWord
 {
     uint64_t time{0};
     QString text;
 };
 
+struct LyricLine
+{
+    uint64_t time{0};
+    QString text;
+    /*! Translation of @p text, shown under it in a smaller line. Empty when the source has none. */
+    QString translation;
+    /*! Word-by-word timings, empty when the source only carries line timings. */
+    QVector<LyricWord> words;
+};
+
 /*!
  * Returns the lyrics for @p track.
  *
- * Embedded lyrics are preferred, followed by a .lrc file sitting next to the track.
- * An empty string is returned when neither source has anything usable.
+ * Embedded lyrics are preferred, followed by a .lrc file sitting next to the track, in a
+ * sibling Lyrics folder, either named after the file or as "artist - title".
+ * An empty string is returned when no source has anything usable.
  */
 QString readLyrics(const Track& track);
 
 /*!
- * Parses LRC content into timed lines.
+ * Parses lyric content into timed lines.
  *
- * A line may carry several timestamps. Plain (untimed) text is kept as a single block of
- * lines with a time of zero, which callers can detect with @fn isSynchronised.
+ * Supported sources: standard LRC, LRC with inline word timings (<mm:ss.xx>), QRC lines
+ * ("[start,duration]" with "word(offset,duration)" segments) and the plain (unencrypted)
+ * KRC layout using "word<offset,duration>" segments. A line that repeats another line's
+ * timestamp is treated as its translation.
  */
 QVector<LyricLine> parseLyrics(const QString& content);
 

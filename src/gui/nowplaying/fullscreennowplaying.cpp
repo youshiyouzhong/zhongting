@@ -37,23 +37,34 @@
 
 #include <QAbstractAnimation>
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QBrush>
 #include <QCloseEvent>
+#include <QDialog>
+#include <QDir>
 #include <QEasingCurve>
+#include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
+#include <QFutureWatcher>
 #include <QGradient>
 #include <QGraphicsDropShadowEffect>
+#include <QGraphicsOpacityEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QIcon>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QMimeDatabase>
 #include <QMouseEvent>
 #include <QPaintEvent>
 #include <QPainter>
@@ -63,6 +74,7 @@
 #include <QPropertyAnimation>
 #include <QRandomGenerator>
 #include <QResizeEvent>
+#include <QScreen>
 #include <QShowEvent>
 #include <QSignalBlocker>
 #include <QStyle>
@@ -72,6 +84,7 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
+#include <QWheelEvent>
 #include <QWindow>
 
 #include <algorithm>
@@ -85,13 +98,19 @@
 namespace Fooyin::NowPlaying {
 namespace {
 constexpr int SeekStepMs = 5000;
+constexpr int SeekFineStepMs = 1000;
 constexpr int VolumeStep = 5;
+constexpr int LyricOffsetStepMs = 50;
 // Long enough to read as the page folding back into the artwork, short enough not to feel slow
 constexpr int CollapseDurationMs = 320;
 
-constexpr int TrackPanelMinWidth    = 300;
-constexpr int TrackPanelMaxWidth    = 360;
-constexpr int TrackPanelShare       = 24; // percent of the window width
+// The chrome stays out of the way while the pointer rests, and comes back on any input.
+constexpr int IdleHideMs     = 3200;
+constexpr int ChromeFadeMs   = 260;
+
+constexpr int TrackPanelMinWidth    = 260;
+constexpr int TrackPanelMaxWidth    = 420;
+constexpr int TrackPanelShare       = 26; // percent of the window width
 constexpr int TrackPanelInset       = 12;
 constexpr int TrackPanelDuration    = 220;
 constexpr int TrackRowHeight        = 56;
@@ -142,6 +161,25 @@ private:
 };
 
 /*!
+ * Frameless viewer for the artwork at full size: any click or Escape dismisses it, since the page only
+ * needs to be looked at.
+ */
+class CoverLightbox : public QDialog
+{
+public:
+    using QDialog::QDialog;
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        QDialog::mousePressEvent(event);
+        if(event->button() == Qt::LeftButton) {
+            accept();
+        }
+    }
+};
+
+/*!
  * Two line list rows: title on top, artist below, duration trailing right.
  *
  * A plain single line delegate cannot show both title and artist, and the row height has to stay
@@ -158,9 +196,16 @@ public:
         FilepathRole,
     };
 
-    explicit TrackRowDelegate(QObject* parent)
+    explicit TrackRowDelegate(QObject* parent, int rowHeight, qreal fontScale)
         : QStyledItemDelegate{parent}
+        , m_rowHeight{rowHeight}
+        , m_fontScale{fontScale}
     { }
+
+    void setRowHeight(int rowHeight)
+    {
+        m_rowHeight = rowHeight;
+    }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
@@ -182,11 +227,11 @@ public:
         }
 
         QFont titleFont{option.font};
-        titleFont.setPixelSize(14);
+        titleFont.setPixelSize(std::max(12, qRound(14 * m_fontScale)));
         titleFont.setWeight(isPlaying ? QFont::DemiBold : QFont::Normal);
 
         QFont metaFont{option.font};
-        metaFont.setPixelSize(12);
+        metaFont.setPixelSize(std::max(10, qRound(12 * m_fontScale)));
 
         const QFontMetrics titleMetrics{titleFont};
         const QFontMetrics metaMetrics{metaFont};
@@ -231,8 +276,12 @@ public:
     {
         Q_UNUSED(option)
         Q_UNUSED(index)
-        return {0, TrackRowHeight};
+        return {0, m_rowHeight};
     }
+
+private:
+    int m_rowHeight;
+    qreal m_fontScale;
 };
 
 /*!
@@ -305,7 +354,8 @@ QIcon windowGlyphIcon(WindowGlyph glyph, const QColor& colour)
 } // namespace
 
 namespace {
-constexpr int SpinTickMs = 32;
+// 60 fps: at 32 ms the disc visibly steps as it turns on a high refresh screen.
+constexpr int SpinTickMs = 16;
 
 /*!
  * Geometry of the deck, the platter and the tonearm, shared by the cached body render and the
@@ -444,10 +494,14 @@ Turntable::Turntable(QWidget* parent)
     , m_armDrop{0.0}
     , m_playing{false}
 {
-    setAttribute(Qt::WA_TransparentForMouseEvents);
+    // The artwork answers the pointer now, so it cannot stay a click-through surface: a click
+    // toggles playback and a right click opens the artwork menu.
+    setCursor(Qt::PointingHandCursor);
+    setToolTip(QStringLiteral("单击播放 / 暂停，右键查看和更换封面"));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_spinTimer->setInterval(SpinTickMs);
+    m_spinTimer->setTimerType(Qt::PreciseTimer);
     QObject::connect(m_spinTimer, &QTimer::timeout, this, [this] { advanceSpin(); });
 
     m_armAnimation->setDuration(420);
@@ -518,6 +572,41 @@ void Turntable::advanceSpin()
 
     m_angle = std::fmod(m_angle + m_spinVelocity, 360.0);
     update();
+}
+
+void Turntable::mousePressEvent(QMouseEvent* event)
+{
+    if(event->button() == Qt::LeftButton) {
+        Q_EMIT clicked();
+        event->accept();
+        return;
+    }
+
+    if(event->button() == Qt::RightButton) {
+        Q_EMIT contextMenuRequested(event->position().toPoint());
+        event->accept();
+        return;
+    }
+
+    QWidget::mousePressEvent(event);
+}
+
+void Turntable::hideEvent(QHideEvent* event)
+{
+    // A hidden page must not keep a 60 Hz timer alive to repaint a widget nobody can see. The disc keeps
+    // its angle, so playback resumes exactly where the record was left.
+    m_spinTimer->stop();
+    m_armAnimation->stop();
+    QWidget::hideEvent(event);
+}
+
+void Turntable::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+
+    if(m_playing && !m_spinTimer->isActive()) {
+        m_spinTimer->start();
+    }
 }
 
 void Turntable::refreshAccent()
@@ -1303,10 +1392,20 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_trackListWidth{0}
     , m_turntable{nullptr}
     , m_lyrics{nullptr}
+    , m_topBar{nullptr}
+    , m_topBarFade{nullptr}
+    , m_bottomBarFade{nullptr}
+    , m_hoverTip{nullptr}
+    , m_idleTimer{nullptr}
+    , m_chromeVisible{true}
     , m_title{nullptr}
     , m_meta{nullptr}
+    , m_upNext{nullptr}
     , m_elapsed{nullptr}
     , m_total{nullptr}
+    , m_backgroundTimer{nullptr}
+    , m_coverWatcher{nullptr}
+    , m_lyricOffset{0}
     , m_seek{nullptr}
     , m_volume{nullptr}
     , m_collapse{nullptr}
@@ -1350,6 +1449,26 @@ void FullScreenNowPlaying::showNowPlaying()
     m_collapsing = false;
     setWindowOpacity(1.0);
 
+    // The page opens on the display the player is on, not on whichever screen the system considers
+    // primary: on a multi monitor desk the artwork stays where the user is looking.
+    QScreen* targetScreen{nullptr};
+
+    if(QWidget* anchor = parentWidget()) {
+        targetScreen = anchor->screen();
+    }
+    if(!targetScreen) {
+        targetScreen = screen();
+    }
+
+    if(targetScreen) {
+        if(windowHandle()) {
+            windowHandle()->setScreen(targetScreen);
+        }
+        if(!isFullScreen()) {
+            setGeometry(targetScreen->availableGeometry());
+        }
+    }
+
     if(!isVisible()) {
         // The player opens maximised: the window keeps its system title bar and buttons
         showMaximized();
@@ -1372,7 +1491,13 @@ void FullScreenNowPlaying::buildUi()
     root->setContentsMargins(38, 18, 38, 26);
     root->setSpacing(0);
 
-    auto* topBar = new QHBoxLayout;
+    m_topBar = new QWidget{this};
+    m_topBar->setObjectName(QStringLiteral("topBar"));
+    m_topBarFade = new QGraphicsOpacityEffect{m_topBar};
+    m_topBarFade->setOpacity(1.0);
+    m_topBar->setGraphicsEffect(m_topBarFade);
+
+    auto* topBar = new QHBoxLayout{m_topBar};
     topBar->setContentsMargins(0, 0, 0, 0);
     topBar->setSpacing(10);
 
@@ -1395,7 +1520,7 @@ void FullScreenNowPlaying::buildUi()
     topBar->addStretch();
     topBar->addWidget(m_fullScreenButton);
 
-    root->addLayout(topBar);
+    root->addWidget(m_topBar);
     root->addSpacing(12);
 
     // The surface is split down the middle: the record on the left, the words on the right.
@@ -1404,6 +1529,8 @@ void FullScreenNowPlaying::buildUi()
     content->setSpacing(40);
 
     m_turntable = new Turntable{this};
+    QObject::connect(m_turntable, &Turntable::clicked, this, [this]() { m_playerController->playPause(); });
+    QObject::connect(m_turntable, &Turntable::contextMenuRequested, this, &FullScreenNowPlaying::showCoverMenu);
     content->addWidget(m_turntable, 1);
 
     auto* right = new QVBoxLayout;
@@ -1411,11 +1538,14 @@ void FullScreenNowPlaying::buildUi()
     right->setSpacing(4);
 
     QFont titleFont{font()};
-    titleFont.setPixelSize(24);
+    titleFont.setPixelSize(std::max(16, qRound(24 * fontScale())));
     titleFont.setWeight(QFont::DemiBold);
 
     QFont metaFont{font()};
-    metaFont.setPixelSize(14);
+    metaFont.setPixelSize(std::max(11, qRound(14 * fontScale())));
+
+    QFont upNextFont{font()};
+    upNextFont.setPixelSize(std::max(10, qRound(12 * fontScale())));
 
     m_title = new QLabel{this};
     m_title->setFont(titleFont);
@@ -1427,11 +1557,19 @@ void FullScreenNowPlaying::buildUi()
     m_meta->setFont(metaFont);
     m_meta->setAlignment(Qt::AlignHCenter);
 
+    // What plays next, so shuffle and repeat are readable without opening the playlist.
+    m_upNext = new QLabel{this};
+    m_upNext->setFont(upNextFont);
+    m_upNext->setAlignment(Qt::AlignHCenter);
+    m_upNext->hide();
+
     right->addWidget(m_title, 0, Qt::AlignHCenter);
     right->addWidget(m_meta, 0, Qt::AlignHCenter);
+    right->addWidget(m_upNext, 0, Qt::AlignHCenter);
     right->addSpacing(18);
 
     m_lyrics = new LyricScroller{this};
+    m_lyrics->setScaleFactor(fontScale());
     QObject::connect(m_lyrics, &LyricScroller::seekRequested, this,
                      [this](uint64_t ms) { seekTo(static_cast<int>(ms)); });
 
@@ -1449,7 +1587,7 @@ void FullScreenNowPlaying::buildUi()
     bottomLayout->setSpacing(8);
 
     QFont timeFont{font()};
-    timeFont.setPixelSize(12);
+    timeFont.setPixelSize(std::max(10, qRound(12 * fontScale())));
 
     m_elapsed = new QLabel{QStringLiteral("0:00"), this};
     m_elapsed->setFont(timeFont);
@@ -1467,6 +1605,7 @@ void FullScreenNowPlaying::buildUi()
     m_seek->setRange(0, 0);
     m_seek->setSingleStep(1000);
     m_seek->setPageStep(SeekStepMs);
+    m_seek->setToolTip(QStringLiteral("拖动调整进度 · 滚轮 ±5 秒 · Shift+滚轮 ±1 秒"));
 
     QObject::connect(m_seek, &QSlider::sliderPressed, this, [this]() { m_seeking = true; });
     QObject::connect(m_seek, &QSlider::valueChanged, this, [this](int value) {
@@ -1559,6 +1698,7 @@ void FullScreenNowPlaying::buildUi()
     m_volume = new Slider{Qt::Horizontal, this};
     m_volume->setRange(0, 100);
     m_volume->setFixedWidth(110);
+    m_volume->setToolTip(QStringLiteral("滚轮 ±5% · Shift+滚轮 ±1% · 点击喇叭或按 M 静音"));
     QObject::connect(m_volume, &QSlider::valueChanged, this, [this](int value) {
         if(value > 0) {
             m_lastVolume = static_cast<double>(value) / 100.0;
@@ -1602,6 +1742,28 @@ void FullScreenNowPlaying::buildUi()
     m_trackListButton->setToolTip(QStringLiteral("音乐列表 (L)"));
     QObject::connect(m_trackListButton, &QToolButton::clicked, this, &FullScreenNowPlaying::toggleTrackList);
     m_trackListButton->raise();
+
+    m_bottomBarFade = new QGraphicsOpacityEffect{m_bottomBar};
+    m_bottomBarFade->setOpacity(1.0);
+    m_bottomBar->setGraphicsEffect(m_bottomBarFade);
+
+    // Read-outs for the seek and volume sliders: a small floating label that follows the pointer.
+    m_hoverTip = new QLabel{this};
+    m_hoverTip->setObjectName(QStringLiteral("hoverTip"));
+    m_hoverTip->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_hoverTip->setAlignment(Qt::AlignCenter);
+    m_hoverTip->hide();
+
+    m_idleTimer = new QTimer{this};
+    m_idleTimer->setSingleShot(true);
+    m_idleTimer->setInterval(IdleHideMs);
+    QObject::connect(m_idleTimer, &QTimer::timeout, this, [this]() { setChromeVisible(false); });
+
+    // Resizing fires a new size on every mouse move; the backdrop is rebuilt once the drag settles.
+    m_backgroundTimer = new QTimer{this};
+    m_backgroundTimer->setSingleShot(true);
+    m_backgroundTimer->setInterval(90);
+    QObject::connect(m_backgroundTimer, &QTimer::timeout, this, &FullScreenNowPlaying::refreshBackground);
 }
 
 /*!
@@ -1682,6 +1844,20 @@ void FullScreenNowPlaying::applyPageTheme()
     m_meta->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 176)));
     m_elapsed->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 150)));
     m_total->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 150)));
+    m_upNext->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 132)));
+
+    if(m_hoverTip) {
+        m_hoverTip->setStyleSheet(QStringLiteral("QLabel#hoverTip { color: %1; background: %2;"
+                                                 " border: 1px solid %3; border-radius: 9px;"
+                                                 " padding: 3px 9px; }")
+                                      .arg(rgba(colours.text, 240))
+                                      .arg(rgba(colours.window, colours.lightPage() ? 238 : 224))
+                                      .arg(rgba(colours.text, 46)));
+        m_hoverTip->setFont(QFont{font().family()});
+        QFont tipFont{m_hoverTip->font()};
+        tipFont.setPixelSize(std::max(10, qRound(12 * fontScale())));
+        m_hoverTip->setFont(tipFont);
+    }
 
     if(m_trackListPanel) {
         QString panelStyle{QStringLiteral("QWidget#trackListPanel { background-color: %1; border: 1px solid %2;"
@@ -1765,6 +1941,12 @@ void FullScreenNowPlaying::currentTrackChanged(const Track& track)
     loadLyrics();
     updateSeekRange();
     updatePlayingRow();
+    updateUpNext();
+
+    m_lyricOffset = 0;
+    if(m_lyrics) {
+        m_lyrics->setOffset(0);
+    }
 
     positionChanged(m_playerController->currentPosition());
 }
@@ -1777,18 +1959,21 @@ void FullScreenNowPlaying::playStateChanged(Player::PlayState state)
 
 void FullScreenNowPlaying::positionChanged(uint64_t ms)
 {
+    // While the user drags the seek bar the position under the thumb wins: letting the player overwrite
+    // it makes the label snap back to the playing position between two pointer moves.
     if(!m_seeking) {
         const QSignalBlocker blocker{m_seek};
         m_seek->setValue(static_cast<int>(std::min<uint64_t>(ms, static_cast<uint64_t>(m_seek->maximum()))));
+        m_elapsed->setText(formatTime(ms));
     }
 
-    m_elapsed->setText(formatTime(ms));
     m_lyrics->setPosition(ms);
 }
 
 void FullScreenNowPlaying::playModeChanged()
 {
     updatePlayMode();
+    updateUpNext();
 }
 
 void FullScreenNowPlaying::coverAdded(const Track& track)
@@ -1911,7 +2096,9 @@ void FullScreenNowPlaying::updateVolumeIcon()
     }
 
     m_volumeIcon->setIcon(themedIcon(iconName));
-    m_volumeIcon->setToolTip(volume <= 0.001 ? QStringLiteral("取消静音") : QStringLiteral("静音"));
+    m_volumeIcon->setToolTip(QStringLiteral("%1 (M) · 当前 %2%")
+                                 .arg(volume <= 0.001 ? QStringLiteral("取消静音") : QStringLiteral("静音"))
+                                 .arg(static_cast<int>(qRound(volume * 100.0))));
 }
 
 void FullScreenNowPlaying::updateSeekRange()
@@ -1921,6 +2108,41 @@ void FullScreenNowPlaying::updateSeekRange()
 
     m_seek->setRange(0, static_cast<int>(std::min(duration, maxPosition)));
     m_total->setText(formatTime(duration));
+}
+
+void FullScreenNowPlaying::updateUpNext()
+{
+    if(!m_upNext) {
+        return;
+    }
+
+    QString next;
+
+    if(m_playlistHandler) {
+        const PlaylistTrack current = m_playerController->currentPlaylistTrack();
+
+        if(current.playlistId.isValid() && current.indexInPlaylist >= 0) {
+            if(Playlist* playlist = m_playlistHandler->playlistById(current.playlistId)) {
+                // Asking the playlist for its next track keeps the hint honest under shuffle and repeat,
+                // instead of guessing from the library order.
+                const Track upcoming
+                    = playlist->nextTrackFrom(current.indexInPlaylist, 1, m_playerController->playMode());
+
+                if(upcoming.isValid()) {
+                    const QString title = upcoming.title().isEmpty()
+                                            ? QFileInfo{upcoming.filepath()}.completeBaseName()
+                                            : upcoming.title();
+                    const QString artist = upcoming.artist();
+
+                    next = artist.isEmpty() ? QStringLiteral("接下来 · %1").arg(title)
+                                            : QStringLiteral("接下来 · %1 - %2").arg(artist, title);
+                }
+            }
+        }
+    }
+
+    m_upNext->setText(next);
+    m_upNext->setVisible(!next.isEmpty());
 }
 
 void FullScreenNowPlaying::loadCover()
@@ -1958,6 +2180,55 @@ void FullScreenNowPlaying::loadCover()
     // The record tone changed with the new cover, so the disc tints and the drawer background need
     // to be rebuilt rather than only repainted.
     m_turntable->refreshTheme();
+
+    if(!m_hasArtwork) {
+        return;
+    }
+
+    // The cached cover is sized for the main window's thumbnails, which leaves a soft label on a full
+    // screen platter. The full resolution artwork is loaded in the background and swapped in once it
+    // arrives, so opening the page is never blocked on reading the file.
+    if(m_coverWatcher) {
+        auto* previous = dynamic_cast<QFutureWatcher<QPixmap>*>(m_coverWatcher);
+        if(previous) {
+            previous->cancel();
+            previous->deleteLater();
+        }
+        m_coverWatcher = nullptr;
+    }
+
+    auto* watcher = new QFutureWatcher<QPixmap>{this};
+    const Track requested = m_track;
+
+    QObject::connect(watcher, &QFutureWatcher<QPixmap>::finished, this, [this, watcher, requested]() {
+        watcher->deleteLater();
+        if(m_coverWatcher == watcher) {
+            m_coverWatcher = nullptr;
+        }
+
+        if(!m_track.isValid() || requested.uniqueFilepath() != m_track.uniqueFilepath()) {
+            return;
+        }
+
+        QPixmap full = watcher->result();
+        if(full.isNull() || full.width() < m_cover.width() || full.height() < m_cover.height()) {
+            return;
+        }
+
+        // A 4000 px scan buys nothing on screen and costs memory, so it is capped before it is kept.
+        if(full.width() > 2048 || full.height() > 2048) {
+            full = full.scaled(2048, 2048, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
+
+        m_cover = full;
+        m_turntable->setCover(m_hasArtwork ? full : QPixmap{});
+        refreshBackground();
+        applyPageTheme();
+        m_turntable->refreshTheme();
+    });
+
+    m_coverWatcher = watcher;
+    watcher->setFuture(m_coverProvider->trackCoverFull(requested, Track::Cover::Front));
 }
 
 void FullScreenNowPlaying::loadLyrics()
@@ -1971,22 +2242,42 @@ void FullScreenNowPlaying::loadLyrics()
 void FullScreenNowPlaying::refreshBackground()
 {
     if(m_cover.isNull() || !m_hasArtwork || width() <= 0 || height() <= 0) {
-        m_background = QPixmap{};
+        m_background      = QPixmap{};
+        m_backgroundKey.clear();
         update();
         return;
     }
 
-    // Downscale hard, then scale back up: the result is a cheap gaussian-ish blur without a filter.
-    const QImage blurred = m_cover.toImage().scaled(26, 26, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-
+    const qreal dpr = devicePixelRatioF();
     const QSize target{width(), height()};
-    const QPixmap scaled
-        = QPixmap::fromImage(blurred.scaled(target, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation));
+    const QString key
+        = QStringLiteral("%1x%2@%3#%4").arg(target.width()).arg(target.height()).arg(dpr).arg(m_cover.cacheKey());
 
-    const int x = (scaled.width() - target.width()) / 2;
-    const int y = (scaled.height() - target.height()) / 2;
+    // Cover changes and window resizes both land here, and the blur is the expensive part: the built
+    // pixmap is kept until either the artwork or the pixel size actually changes.
+    if(!m_background.isNull() && key == m_backgroundKey) {
+        return;
+    }
+    m_backgroundKey = key;
 
-    m_background = scaled.copy(x, y, target.width(), target.height());
+    QImage image = m_cover.toImage();
+
+    // Halving repeatedly instead of jumping straight to a thumbnail is what keeps the gradient smooth:
+    // a single 26 px downscale bands the soft areas of the backdrop.
+    while(image.width() > 96 || image.height() > 96) {
+        image = image.scaled(std::max(48, image.width() / 2), std::max(48, image.height() / 2),
+                             Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    const QSize pixelTarget{static_cast<int>(std::round(target.width() * dpr)),
+                            static_cast<int>(std::round(target.height() * dpr))};
+    const QImage scaled = image.scaled(pixelTarget, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
+
+    QImage cropped{scaled.copy((scaled.width() - pixelTarget.width()) / 2, (scaled.height() - pixelTarget.height()) / 2,
+                               pixelTarget.width(), pixelTarget.height())};
+
+    m_background = QPixmap::fromImage(cropped);
+    m_background.setDevicePixelRatio(dpr);
     update();
 }
 
@@ -2087,6 +2378,228 @@ void FullScreenNowPlaying::toggleMute()
     }
 }
 
+void FullScreenNowPlaying::setChromeVisible(bool visible)
+{
+    if(!m_topBar || !m_bottomBar || !m_topBarFade || !m_bottomBarFade) {
+        return;
+    }
+
+    if(m_chromeVisible == visible) {
+        if(visible) {
+            restartIdleTimer();
+        }
+        return;
+    }
+
+    m_chromeVisible = visible;
+
+    // Disabling rather than hiding keeps the layout identical, so the artwork and the lyrics never jump
+    // when the strip fades; a disabled strip also stops swallowing clicks while it is invisible.
+    m_topBar->setEnabled(visible);
+    m_bottomBar->setEnabled(visible);
+
+    if(m_trackListButton) {
+        m_trackListButton->setVisible(visible && !m_trackListOpen);
+    }
+
+    if(!visible) {
+        hideHoverTip();
+        if(m_idleTimer) {
+            m_idleTimer->stop();
+        }
+    }
+
+    const qreal from = visible ? 0.0 : 1.0;
+    const qreal to   = visible ? 1.0 : 0.0;
+
+    for(QGraphicsOpacityEffect* effect : {m_topBarFade, m_bottomBarFade}) {
+        auto* fade = new QPropertyAnimation{effect, "opacity", this};
+        fade->setDuration(ChromeFadeMs);
+        fade->setStartValue(from);
+        fade->setEndValue(to);
+        fade->setEasingCurve(QEasingCurve::InOutQuad);
+        fade->start(QAbstractAnimation::DeleteWhenStopped);
+    }
+
+    if(visible) {
+        restartIdleTimer();
+    }
+}
+
+void FullScreenNowPlaying::restartIdleTimer()
+{
+    if(m_idleTimer && isVisible() && m_chromeVisible) {
+        m_idleTimer->start();
+    }
+}
+
+void FullScreenNowPlaying::showHoverTip(const QString& text, QWidget* anchor, int xPos)
+{
+    if(!m_hoverTip || !anchor || !isVisible()) {
+        return;
+    }
+
+    m_hoverTip->setText(text);
+    m_hoverTip->adjustSize();
+
+    const QPoint anchorOrigin = anchor->mapTo(this, QPoint{0, 0});
+    int x = anchorOrigin.x() + xPos - (m_hoverTip->width() / 2);
+    x     = std::clamp(x, 8, std::max(8, width() - m_hoverTip->width() - 8));
+
+    int y = anchorOrigin.y() - m_hoverTip->height() - 8;
+    if(y < 4) {
+        y = anchorOrigin.y() + anchor->height() + 8;
+    }
+
+    m_hoverTip->move(x, y);
+    m_hoverTip->show();
+    m_hoverTip->raise();
+}
+
+void FullScreenNowPlaying::hideHoverTip()
+{
+    if(m_hoverTip) {
+        m_hoverTip->hide();
+    }
+}
+
+void FullScreenNowPlaying::nudgeLyricOffset(int deltaMs)
+{
+    if(!m_lyrics) {
+        return;
+    }
+
+    m_lyricOffset = std::clamp(m_lyricOffset + deltaMs, -3000, 3000);
+    m_lyrics->setOffset(m_lyricOffset);
+
+    // Positive offset means the lyrics wait for the music, so the read-out is worded that way.
+    const QString text = m_lyricOffset == 0 ? QStringLiteral("歌词偏移 0 ms")
+                                           : QStringLiteral("歌词偏移 %1%2 ms")
+                                                 .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
+                                                 .arg(m_lyricOffset);
+    showHoverTip(text, m_lyrics, m_lyrics->width() / 2);
+}
+
+void FullScreenNowPlaying::openCoverLightbox()
+{
+    if(m_cover.isNull()) {
+        return;
+    }
+
+    CoverLightbox dialog{this};
+    dialog.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+    dialog.setStyleSheet(QStringLiteral("background: #101013;"));
+
+    QScreen* targetScreen = screen();
+    const QSize available  = targetScreen ? targetScreen->availableGeometry().size() : QSize{1280, 800};
+    const QSize limit{static_cast<int>(available.width() * 0.88), static_cast<int>(available.height() * 0.88)};
+
+    QPixmap shown = m_cover;
+    if(shown.width() > limit.width() || shown.height() > limit.height()) {
+        shown = shown.scaled(limit, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    auto* layout = new QVBoxLayout{&dialog};
+    layout->setContentsMargins(0, 0, 0, 0);
+
+    auto* label = new QLabel{&dialog};
+    label->setAlignment(Qt::AlignCenter);
+    label->setPixmap(shown);
+    layout->addWidget(label);
+
+    dialog.setFixedSize(shown.size());
+    if(targetScreen) {
+        const QRect availableRect = targetScreen->availableGeometry();
+        dialog.move(availableRect.center().x() - (dialog.width() / 2),
+                    availableRect.center().y() - (dialog.height() / 2));
+    }
+
+    dialog.exec();
+}
+
+void FullScreenNowPlaying::saveCoverImage()
+{
+    if(m_cover.isNull() || !m_track.isValid()) {
+        return;
+    }
+
+    const QString suggested
+        = QStringLiteral("%1.jpg").arg(m_titleText.isEmpty() ? QStringLiteral("cover") : m_titleText);
+    const QString path = QFileDialog::getSaveFileName(this, QStringLiteral("保存封面"), suggested,
+                                                      QStringLiteral("图片 (*.jpg *.jpeg *.png)"));
+
+    if(path.isEmpty()) {
+        return;
+    }
+
+    if(!m_cover.save(path)) {
+        QMessageBox::warning(this, QStringLiteral("保存失败"), QStringLiteral("无法写入封面文件。"));
+    }
+}
+
+void FullScreenNowPlaying::attachCoverImage()
+{
+    if(!m_track.isValid() || !m_library) {
+        return;
+    }
+
+    const QString path = QFileDialog::getOpenFileName(this, QStringLiteral("选择封面"), QString{},
+                                                      QStringLiteral("图片 (*.jpg *.jpeg *.png *.webp *.bmp)"));
+
+    if(path.isEmpty()) {
+        return;
+    }
+
+    QFile file{path};
+    if(!file.open(QIODevice::ReadOnly)) {
+        QMessageBox::warning(this, QStringLiteral("无法读取"), QStringLiteral("打不开所选的图片文件。"));
+        return;
+    }
+
+    const QByteArray image = file.readAll();
+    if(image.isEmpty()) {
+        return;
+    }
+
+    TrackCoverData coverData;
+    coverData.tracks = TrackList{m_track};
+    coverData.coverData.emplace(Track::Cover::Front,
+                               CoverImage{.mimeType = QMimeDatabase().mimeTypeForData(image).name(), .data = image});
+
+    m_library->writeTrackCovers(coverData).finished.then(this, [this](const WriteResult&) {
+        m_cover = QPixmap{};
+        m_coverProvider->removeFromCache(m_track);
+        loadCover();
+    });
+}
+
+void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
+{
+    QMenu menu{this};
+
+    QAction* view = menu.addAction(QStringLiteral("查看大图"));
+    QAction* save = menu.addAction(QStringLiteral("另存封面…"));
+    QAction* set  = menu.addAction(QStringLiteral("更换封面…"));
+
+    const bool hasCover = !m_cover.isNull() && m_hasArtwork;
+    view->setEnabled(hasCover);
+    save->setEnabled(hasCover);
+    set->setEnabled(m_track.isValid() && m_library != nullptr);
+
+    QAction* chosen = menu.exec(m_turntable->mapToGlobal(pos));
+
+    if(chosen == view) {
+        openCoverLightbox();
+    }
+    else if(chosen == save) {
+        saveCoverImage();
+    }
+    else if(chosen == set) {
+        attachCoverImage();
+    }
+}
+
+
 void FullScreenNowPlaying::buildTrackListPanel()
 {
     // A floating card along the right edge rather than a black slab: it keeps a margin all round, so
@@ -2111,11 +2624,11 @@ void FullScreenNowPlaying::buildTrackListPanel()
     header->setSpacing(8);
 
     QFont titleFont{font()};
-    titleFont.setPixelSize(16);
+    titleFont.setPixelSize(std::max(12, qRound(16 * fontScale())));
     titleFont.setWeight(QFont::DemiBold);
 
     QFont countFont{font()};
-    countFont.setPixelSize(12);
+    countFont.setPixelSize(std::max(10, qRound(12 * fontScale())));
 
     m_trackListTitle = new QLabel{QStringLiteral("全部音乐"), m_trackListPanel};
     m_trackListTitle->setFont(titleFont);
@@ -2145,7 +2658,8 @@ void FullScreenNowPlaying::buildTrackListPanel()
     m_trackListView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_trackListView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_trackListView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_trackListView->setItemDelegate(new TrackRowDelegate{m_trackListView});
+    m_trackListView->setItemDelegate(
+        new TrackRowDelegate{m_trackListView, trackRowHeight(), fontScale()});
     m_trackListView->setCursor(Qt::PointingHandCursor);
     QObject::connect(m_trackListView, &QListWidget::itemClicked, this,
                      [this](QListWidgetItem* item) { playTrackAt(m_trackListView->row(item)); });
@@ -2198,7 +2712,7 @@ void FullScreenNowPlaying::refreshTrackList()
         item->setData(TrackRowDelegate::ArtistRole, track.artist());
         item->setData(TrackRowDelegate::DurationRole, formatTime(track.duration()));
         item->setData(TrackRowDelegate::FilepathRole, track.uniqueFilepath());
-        item->setSizeHint(QSize{0, TrackRowHeight});
+        item->setSizeHint(QSize{0, trackRowHeight()});
         item->setToolTip(track.filepath());
     }
 
@@ -2266,7 +2780,7 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
 
     // The floating entry hides while the drawer is out: it sits where the drawer lands, and a button
     // half swallowed by the drawer looks like a mistake.
-    m_trackListButton->setVisible(!open);
+    m_trackListButton->setVisible(!open && m_chromeVisible);
     m_trackListButton->setToolTip(open ? QStringLiteral("收起音乐列表 (L)") : QStringLiteral("音乐列表 (L)"));
 
     m_trackListAnimation->stop();
@@ -2382,6 +2896,46 @@ QString FullScreenNowPlaying::formatTime(uint64_t ms)
     return QStringLiteral("%1:%2").arg(minutes).arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
+qreal FullScreenNowPlaying::fontScale() const
+{
+    // Base sizes are authored for a 96 dpi surface; a scaled display gets proportionally larger faces
+    // instead of text that stays the same physical size while everything around it grows.
+    const qreal scale = static_cast<qreal>(logicalDpiY()) / 96.0;
+    return std::clamp(scale, 1.0, 1.35);
+}
+
+int FullScreenNowPlaying::trackRowHeight() const
+{
+    const QFontMetrics metrics{font()};
+    const int minHeight = metrics.height() + 22;
+
+    // Rows grow with the surface: 56 px is right for a 900 px tall page, but a 4K full screen leaves the
+    // list looking like a ribbon of hairlines.
+    const int adaptive = qRound(TrackRowHeight * std::clamp(static_cast<qreal>(height()) / 900.0, 0.84, 1.18));
+    return std::max(minHeight, adaptive);
+}
+
+void FullScreenNowPlaying::updateTrackRowMetrics()
+{
+    if(!m_trackListView) {
+        return;
+    }
+
+    const int rowHeight = trackRowHeight();
+
+    if(auto* rowDelegate = dynamic_cast<TrackRowDelegate*>(m_trackListView->itemDelegate())) {
+        rowDelegate->setRowHeight(rowHeight);
+    }
+
+    for(int row{0}; row < m_trackListView->count(); ++row) {
+        if(auto* item = m_trackListView->item(row)) {
+            item->setSizeHint(QSize{0, rowHeight});
+        }
+    }
+
+    m_trackListView->doItemsLayout();
+}
+
 void FullScreenNowPlaying::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event)
@@ -2477,9 +3031,23 @@ void FullScreenNowPlaying::resizeEvent(QResizeEvent* event)
         m_bottomBar->setFixedWidth(barWidth);
     }
 
+    // The lyric faces and the list rows follow the surface size instead of being pinned to one
+    // resolution: a small window keeps them compact, a large one keeps them readable.
+    if(m_lyrics) {
+        m_lyrics->setScaleFactor(fontScale());
+    }
+    updateTrackRowMetrics();
+
     layoutTrackListPanel();
     layoutTrackListButton();
-    refreshBackground();
+
+    // A drag resize delivers a new size per frame, so the backdrop is rebuilt once it settles.
+    if(m_backgroundTimer) {
+        m_backgroundTimer->start();
+    }
+    else {
+        refreshBackground();
+    }
 }
 
 void FullScreenNowPlaying::showEvent(QShowEvent* event)
@@ -2491,6 +3059,12 @@ void FullScreenNowPlaying::showEvent(QShowEvent* event)
 
     layoutTrackListPanel();
     layoutTrackListButton();
+
+    // The page always opens with its chrome visible, then fades it once the pointer rests.
+    if(!m_chromeVisible) {
+        setChromeVisible(true);
+    }
+    restartIdleTimer();
 
     if(m_track.isValid() && m_cover.isNull()) {
         loadCover();
@@ -2538,6 +3112,21 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
         case Qt::Key_Down:
             changeVolume(-VolumeStep);
             return;
+        case Qt::Key_M:
+            toggleMute();
+            return;
+        case Qt::Key_BracketLeft:
+            nudgeLyricOffset(-LyricOffsetStepMs);
+            return;
+        case Qt::Key_BracketRight:
+            nudgeLyricOffset(LyricOffsetStepMs);
+            return;
+        case Qt::Key_Home:
+            seekTo(0);
+            return;
+        case Qt::Key_End:
+            seekTo(m_seek->maximum());
+            return;
         default:
             break;
     }
@@ -2547,9 +3136,94 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
 
 bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
 {
-    if(m_trackListOpen && event && event->type() == QEvent::MouseButtonPress) {
-        auto* widget = qobject_cast<QWidget*>(watched);
+    if(!event) {
+        return QWidget::eventFilter(watched, event);
+    }
 
+    auto* widget = qobject_cast<QWidget*>(watched);
+    const bool inPage = widget && widget->window() == this;
+
+    if(inPage) {
+        switch(event->type()) {
+            case QEvent::MouseMove:
+            case QEvent::MouseButtonPress:
+            case QEvent::KeyPress:
+                // Any input brings the chrome back and restarts the countdown, whichever widget it lands on.
+                if(!m_chromeVisible) {
+                    setChromeVisible(true);
+                }
+                else {
+                    restartIdleTimer();
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    if(inPage && widget == m_seek) {
+        switch(event->type()) {
+            case QEvent::MouseMove: {
+                const auto* mouse = static_cast<QMouseEvent*>(event);
+                if(m_seek->maximum() > 0 && m_seek->width() > 0) {
+                    const qreal ratio = std::clamp(mouse->position().x() / m_seek->width(), 0.0, 1.0);
+                    const int value   = static_cast<int>(ratio * m_seek->maximum());
+                    showHoverTip(formatTime(static_cast<uint64_t>(value)), m_seek,
+                                 static_cast<int>(mouse->position().x()));
+                }
+                break;
+            }
+            case QEvent::Leave:
+                hideHoverTip();
+                break;
+            case QEvent::Wheel: {
+                const auto* wheel  = static_cast<QWheelEvent*>(event);
+                const int step     = (wheel->modifiers() & Qt::ShiftModifier) ? SeekFineStepMs : SeekStepMs;
+                const int forward  = (wheel->angleDelta().y() >= 0) ? 1 : -1;
+                const int position = m_seeking ? m_seek->value() : static_cast<int>(m_playerController->currentPosition());
+                const int target   = std::clamp(position + (forward * step), 0, m_seek->maximum());
+
+                // Holding Shift gives a one second nudge, which is what makes a precise cue possible
+                // without dragging the thumb.
+                m_playerController->seek(static_cast<uint64_t>(target));
+                showHoverTip(formatTime(static_cast<uint64_t>(target)), m_seek, m_seek->width() / 2);
+                return true;
+            }
+            default:
+                break;
+        }
+    }
+
+    if(inPage && widget == m_volume) {
+        switch(event->type()) {
+            case QEvent::MouseMove: {
+                const auto* mouse = static_cast<QMouseEvent*>(event);
+                if(m_volume->width() > 0) {
+                    const qreal ratio = std::clamp(mouse->position().x() / m_volume->width(), 0.0, 1.0);
+                    showHoverTip(QStringLiteral("音量 %1%").arg(static_cast<int>(std::round(ratio * 100.0))), m_volume,
+                                 static_cast<int>(mouse->position().x()));
+                }
+                break;
+            }
+            case QEvent::Leave:
+                hideHoverTip();
+                break;
+            case QEvent::Wheel: {
+                const auto* wheel = static_cast<QWheelEvent*>(event);
+                const int step    = (wheel->modifiers() & Qt::ShiftModifier) ? 1 : VolumeStep;
+                changeVolume((wheel->angleDelta().y() >= 0) ? step : -step);
+                showHoverTip(
+                    QStringLiteral("音量 %1%")
+                        .arg(static_cast<int>(qRound(m_settings->value<Settings::Core::OutputVolume>() * 100.0))),
+                    m_volume, m_volume->width() / 2);
+                return true;
+            }
+            default:
+                break;
+        }
+    }
+
+    if(m_trackListOpen && event->type() == QEvent::MouseButtonPress) {
         // Presses inside the drawer, or on its own trigger button, keep it open. Anything else in
         // this window - artwork, lyrics, controls, background - dismisses it.
         if(widget && widget->window() == this && widget != m_trackListButton && widget != m_trackListPanel

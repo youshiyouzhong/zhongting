@@ -30,8 +30,10 @@ namespace Fooyin::NowPlaying {
 /*!
  * Centred, smoothly scrolling lyrics display in the style of a full screen player.
  *
- * The current line stays on the vertical centre and fades out towards the edges. Clicking a
- * synchronised line emits @fn seekRequested so the window can jump to that point.
+ * The current line stays on the vertical centre and the others fade towards the edges. Long lines
+ * wrap instead of being elided, translated lines sit under their source, and lines that carry word
+ * timings are filled in word by word as they are sung. Clicking a synchronised line emits
+ * @fn seekRequested so the window can jump to that point.
  */
 class LyricScroller : public QWidget
 {
@@ -44,6 +46,13 @@ public:
     void clearLyrics();
     void setPosition(uint64_t ms);
 
+    /*! Font scaling for high DPI screens, applied to both the active and inactive faces. */
+    void setScaleFactor(qreal scale);
+
+    /*! Manual offset in milliseconds, positive meaning the lyrics are shown later than the file says. */
+    void setOffset(int offsetMs);
+    [[nodiscard]] int offset() const;
+
 Q_SIGNALS:
     void seekRequested(uint64_t ms);
 
@@ -55,9 +64,12 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
-    [[nodiscard]] int rowHeight() const;
+    void rebuildLayout();
+    void rebuildFonts();
     [[nodiscard]] qreal lineCentre(int index) const;
     [[nodiscard]] int indexAt(int y) const;
+    [[nodiscard]] QFont fontForLine(int index) const;
+    [[nodiscard]] qreal wrappedHeight(const LyricLine& line, const QFont& font, int width, qreal translationScale) const;
     void setCurrentIndex(int index, bool animate);
 
     QVector<LyricLine> m_lines;
@@ -65,8 +77,18 @@ private:
     int m_current{-1};
     int m_hovered{-1};
     qreal m_offset{0.0};
+    uint64_t m_position{0};
+    uint64_t m_rawPosition{0};
+    int m_manualOffset{0};
+    qreal m_scale{1.0};
+
     QFont m_activeFont;
     QFont m_inactiveFont;
+
+    /*! Top of each row in content coordinates, and its height. Both are rebuilt on width or index changes. */
+    QVector<qreal> m_rowTops;
+    QVector<qreal> m_rowHeights;
+
     QVariantAnimation* m_animation;
 };
 } // namespace Fooyin::NowPlaying

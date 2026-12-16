@@ -37,6 +37,7 @@ class QSlider;
 class QTimer;
 class QToolButton;
 class QVariantAnimation;
+class QGraphicsOpacityEffect;
 
 namespace Fooyin {
 class CoverProvider;
@@ -59,6 +60,8 @@ class LyricScroller;
  */
 class Turntable : public QWidget
 {
+    Q_OBJECT
+
 public:
     explicit Turntable(QWidget* parent = nullptr);
 
@@ -69,8 +72,17 @@ public:
     /*! The colour the pressing reads as, taken from the artwork. The page tints its backdrop with it. */
     [[nodiscard]] QColor accent() const;
 
+Q_SIGNALS:
+    /*! Emitted on a left click on the artwork, which the page maps to play/pause. */
+    void clicked();
+    /*! Emitted on a right click, carrying the click position in local coordinates. */
+    void contextMenuRequested(const QPoint& pos);
+
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     void refreshAccent();
@@ -159,6 +171,26 @@ private:
     void updatePlayMode();
     void updateVolumeIcon();
     void updateSeekRange();
+    void updateUpNext();
+
+    /*! Immersive mode: the chrome fades away while the pointer rests and comes back on any input. */
+    void setChromeVisible(bool visible);
+    void restartIdleTimer();
+
+    /*! Small floating read-out above @p anchor, used by the seek and volume hover states. */
+    void showHoverTip(const QString& text, QWidget* anchor, int xPos);
+    void hideHoverTip();
+
+    void nudgeLyricOffset(int deltaMs);
+
+    void openCoverLightbox();
+    void saveCoverImage();
+    void attachCoverImage();
+    void showCoverMenu(const QPoint& pos);
+
+    [[nodiscard]] qreal fontScale() const;
+    [[nodiscard]] int trackRowHeight() const;
+    void updateTrackRowMetrics();
 
     void loadCover();
     void loadLyrics();
@@ -212,10 +244,23 @@ private:
     Turntable* m_turntable;
     LyricScroller* m_lyrics;
 
+    QWidget* m_topBar;
+    QGraphicsOpacityEffect* m_topBarFade;
+    QGraphicsOpacityEffect* m_bottomBarFade;
+    QLabel* m_hoverTip;
+    QTimer* m_idleTimer;
+    bool m_chromeVisible;
+
     QLabel* m_title;
     QLabel* m_meta;
+    QLabel* m_upNext;
     QLabel* m_elapsed;
     QLabel* m_total;
+
+    QString m_backgroundKey;
+    QTimer* m_backgroundTimer;
+    QObject* m_coverWatcher;
+    int m_lyricOffset;
 
     QString m_titleText;
     QString m_artistText;
