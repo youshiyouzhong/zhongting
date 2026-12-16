@@ -11,6 +11,8 @@
   - 点击右上角关闭时关闭所有窗口，已启用系统托盘时转为后台播放
 - **播放列表**
   - 在「全部歌曲」右侧新增常驻搜索框，可即时筛选曲目
+- **安装包**
+  - 桌面条目、AppStream 元信息、图标名、Flatpak app-id、通知图标与 macOS Bundle ID 统一为 com.youshiyouzhong.zhongting，安装后启动器与应用信息显示「终听」而不是上游 fooyin
 
 ### Improvements
 
