@@ -215,7 +215,9 @@ set(DATAROOTDIR "${CMAKE_INSTALL_DATAROOTDIR}")
 fooyin_convert_to_relative_path(DATAROOTDIR)
 
 if(APPLE)
-    set(FOOYIN_BUNDLE_NAME "${PROJECT_NAME}.app")
+    # The bundle directory must match the executable name, otherwise the install tree ends up
+    # with an empty fooyin.app next to zhongting.app and macdeployqt cannot find the binary.
+    set(FOOYIN_BUNDLE_NAME "${ZHONGTING_EXECUTABLE_NAME}.app")
     set(BIN_INSTALL_DIR "${FOOYIN_BUNDLE_NAME}/Contents/MacOS")
     set(LIB_INSTALL_DIR "${FOOYIN_BUNDLE_NAME}/Contents/Frameworks")
     set(TRANSLATION_INSTALL_DIR "${FOOYIN_BUNDLE_NAME}/Contents/Resources/translations")

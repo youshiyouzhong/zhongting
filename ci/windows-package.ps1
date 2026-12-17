@@ -56,13 +56,13 @@ if ($LASTEXITCODE -ne 0) {
 
 # makensis writes straight into the CPack staging folder, so put the rebuilt installer where
 # cpack originally left it before the artifacts are collected.
-$outLine = Select-String -LiteralPath $nsi.FullName -Pattern '^OutFile "(.+)"' | Select-Object -First 1
+$outLine = Select-String -LiteralPath $nsi.FullName -Pattern '^\s*OutFile\s+"?([^"]+?)"?\s*$' | Select-Object -First 1
 if (-not $outLine) {
     Write-Error "Could not read the installer output path from the NSIS script."
     exit 1
 }
 
-$builtInstaller = $outLine.Matches[0].Groups[1].Value
+$builtInstaller = $outLine.Matches[0].Groups[1].Value.Trim()
 Copy-Item -LiteralPath $builtInstaller -Destination (Join-Path $BUILD_DIR (Split-Path $builtInstaller -Leaf)) -Force
 
 Write-Host "Moving packages to $ARTIFACTS_DIR..."
