@@ -22,18 +22,23 @@
 #include <QDialog>
 
 class QLabel;
+class QPushButton;
 
 namespace Fooyin {
+class SettingsManager;
+class UpdateChecker;
+
 class AboutDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    explicit AboutDialog(QWidget* parent = nullptr);
+    explicit AboutDialog(SettingsManager* settings, QWidget* parent = nullptr);
 
     void refreshApplicationIcon();
 
 private:
     QLabel* m_icon;
+    UpdateChecker* m_updateChecker;
 };
 } // namespace Fooyin

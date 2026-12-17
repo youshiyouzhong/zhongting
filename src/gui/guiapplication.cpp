@@ -58,6 +58,7 @@
 #include "systemtrayicon.h"
 #include "theme/artworkpalettecontroller.h"
 #include "trackstatisticsdialog.h"
+#include "updatechecker.h"
 #include "verification/verificationcontroller.h"
 #include "widgetmigration.h"
 #include "widgets.h"
@@ -287,7 +288,7 @@ GuiApplication::GuiApplication(Application* core)
     , m_layoutMenu{new LayoutMenu(m_actionManager, m_layoutProvider.get(), m_settings, this)}
     , m_playbackMenu{new PlaybackMenu(m_actionManager, m_playerController, m_settings, this)}
     , m_libraryMenu{new LibraryMenu(m_core, m_actionManager, this)}
-    , m_helpMenu{new HelpMenu(m_actionManager, this)}
+    , m_helpMenu{new HelpMenu(m_actionManager, m_settings, this)}
     , m_propertiesDialog{new PropertiesDialog(m_actionManager, m_settings, this)}
     , m_scriptCommandHandler{std::make_unique<ScriptCommandHandler>(m_actionManager, m_playerController,
                                                                     m_propertiesDialog, m_selectionController.get(),
@@ -374,6 +375,16 @@ GuiApplication::~GuiApplication()
 void GuiApplication::startup()
 {
     initialise();
+
+    if(UpdateChecker::isSupported()) {
+        m_updateChecker = new UpdateChecker(m_settings, this);
+        // Give the player a moment to settle before asking GitHub; a failed check stays silent.
+        QTimer::singleShot(15000, m_updateChecker, [this]() {
+            if(m_updateChecker) {
+                m_updateChecker->check(false);
+            }
+        });
+    }
 }
 
 void GuiApplication::shutdown()

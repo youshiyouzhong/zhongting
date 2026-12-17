@@ -84,6 +84,7 @@ class ScriptCommandHandler;
 class ScriptSubscription;
 class SystemTrayIcon;
 class ThemeRegistry;
+class UpdateChecker;
 class VerificationController;
 class UId;
 class ViewMenu;
@@ -283,6 +284,7 @@ private:
     QPointer<QueueViewer> m_playbackQueueWidget;
     QPointer<PlaylistManagerWidget> m_playlistManagerWidget;
     NowPlaying::FullScreenNowPlaying* m_fullScreenPlayer{nullptr};
+    UpdateChecker* m_updateChecker{nullptr};
     bool m_mainWindowHiddenForNowPlaying{false};
     Widgets* m_widgets;
     ConversionController* m_conversionController;

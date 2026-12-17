@@ -26,6 +26,7 @@ class QAction;
 
 namespace Fooyin {
 class ActionManager;
+class SettingsManager;
 class AboutDialog;
 
 class HelpMenu : public QObject
@@ -33,7 +34,7 @@ class HelpMenu : public QObject
     Q_OBJECT
 
 public:
-    explicit HelpMenu(ActionManager* actionManager, QObject* parent = nullptr);
+    explicit HelpMenu(ActionManager* actionManager, SettingsManager* settings, QObject* parent = nullptr);
 
     void refreshApplicationIcon();
 
@@ -41,6 +42,7 @@ private:
     void showAboutDialog();
 
     ActionManager* m_actionManager;
+    SettingsManager* m_settings;
     QAction* m_aboutAction;
     QPointer<AboutDialog> m_aboutDialog;
 };

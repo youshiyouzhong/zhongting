@@ -20,6 +20,8 @@
 #include "aboutdialog.h"
 
 #include <core/constants.h>
+#include <gui/updatechecker.h>
+#include <utils/settings/settingsmanager.h>
 #include <gui/iconloader.h>
 #include <utils/utils.h>
 
@@ -75,9 +77,10 @@ QString description()
 } // namespace
 
 namespace Fooyin {
-AboutDialog::AboutDialog(QWidget* parent)
+AboutDialog::AboutDialog(SettingsManager* settings, QWidget* parent)
     : QDialog{parent}
     , m_icon{new QLabel(this)}
+    , m_updateChecker{new UpdateChecker{settings, this}}
 {
     setWindowTitle(QStringLiteral("关于终听"));
     auto* layout = new QGridLayout(this);

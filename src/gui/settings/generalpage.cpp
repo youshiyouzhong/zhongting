@@ -81,6 +81,7 @@ private:
 
     QCheckBox* m_showTray;
     QCheckBox* m_minimiseToTray;
+    QCheckBox* m_checkForUpdates;
 
     QComboBox* m_language;
     std::map<QString, QString, SortLanguages> m_languageMap;
@@ -92,6 +93,7 @@ GeneralPageWidget::GeneralPageWidget(SettingsManager* settings)
     , m_waitForTracks{new QCheckBox(tr("Wait for tracks to load before showing the window"), this)}
     , m_showTray{new QCheckBox(tr("Show system tray icon"), this)}
     , m_minimiseToTray{new QCheckBox(tr("Minimise to tray on close"), this)}
+    , m_checkForUpdates{new QCheckBox(tr("Check for updates on startup"), this)}
     , m_language{new QComboBox(this)}
 {
     m_waitForTracks->setToolTip(tr("Delay opening fooyin until all tracks have been loaded"));
@@ -111,6 +113,12 @@ GeneralPageWidget::GeneralPageWidget(SettingsManager* settings)
     row = 0;
     windowGroupLayout->addWidget(m_showTray, row++, 0);
     windowGroupLayout->addWidget(m_minimiseToTray, row++, 0);
+
+    auto* updateGroup       = new QGroupBox(tr("Updates"), this);
+    auto* updateGroupLayout = new QGridLayout(updateGroup);
+
+    m_checkForUpdates->setToolTip(tr("Check GitHub for a newer Windows build when the player starts"));
+    updateGroupLayout->addWidget(m_checkForUpdates, 0, 0);
 
     auto* dirGroup       = new QGroupBox(tr("User Folders"), this);
     auto* dirGroupLayout = new QGridLayout(dirGroup);
@@ -138,6 +146,7 @@ GeneralPageWidget::GeneralPageWidget(SettingsManager* settings)
     mainLayout->addWidget(m_language, row++, 1);
     mainLayout->addWidget(startupGroup, row++, 0, 1, 2);
     mainLayout->addWidget(windowGroup, row++, 0, 1, 2);
+    mainLayout->addWidget(updateGroup, row++, 0, 1, 2);
     mainLayout->addWidget(dirGroup, row++, 0, 1, 2);
 
     mainLayout->setColumnStretch(1, 1);
@@ -167,6 +176,7 @@ void GeneralPageWidget::load()
     m_waitForTracks->setChecked(m_settings->value<Settings::Gui::WaitForTracks>());
     m_showTray->setChecked(m_settings->value<Settings::Gui::Internal::ShowTrayIcon>());
     m_minimiseToTray->setChecked(m_settings->value<Settings::Gui::Internal::TrayOnClose>());
+    m_checkForUpdates->setChecked(m_settings->value<Settings::Gui::Internal::CheckForUpdates>());
 
     m_showTray->setEnabled(QSystemTrayIcon::isSystemTrayAvailable());
     m_minimiseToTray->setEnabled(QSystemTrayIcon::isSystemTrayAvailable() && m_showTray->isChecked());
@@ -191,6 +201,7 @@ void GeneralPageWidget::apply()
     m_settings->set<Settings::Gui::WaitForTracks>(m_waitForTracks->isChecked());
     m_settings->set<Settings::Gui::Internal::ShowTrayIcon>(m_showTray->isChecked());
     m_settings->set<Settings::Gui::Internal::TrayOnClose>(m_minimiseToTray->isChecked());
+    m_settings->set<Settings::Gui::Internal::CheckForUpdates>(m_checkForUpdates->isChecked());
 }
 
 void GeneralPageWidget::reset()
@@ -200,6 +211,7 @@ void GeneralPageWidget::reset()
     m_settings->reset<Settings::Gui::WaitForTracks>();
     m_settings->reset<Settings::Gui::Internal::ShowTrayIcon>();
     m_settings->reset<Settings::Gui::Internal::TrayOnClose>();
+    m_settings->reset<Settings::Gui::Internal::CheckForUpdates>();
 }
 
 void GeneralPageWidget::loadLanguage()

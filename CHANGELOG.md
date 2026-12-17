@@ -19,6 +19,10 @@
   - 在「全部歌曲」右侧新增常驻搜索框，可即时筛选曲目
 - **安装包**
   - 桌面条目、AppStream 元信息、图标名、Flatpak app-id、通知图标与 macOS Bundle ID 统一为 com.youshiyouzhong.zhongting，安装后启动器与应用信息显示「终听」而不是上游 fooyin
+- **自动更新**
+  - 关于页新增「检查更新」，从 GitHub 读取最新 Release，展示更新说明并下载对应安装包，校验 SHA-256 后静默安装并自动重启
+  - 通用设置新增「启动时检查更新」，默认开启，启动 15 秒后在后台静默检查
+  - Windows 安装包改为按用户安装到 `%LOCALAPPDATA%\zhongting`，安装与升级不再需要管理员权限
 
 ### Improvements
 

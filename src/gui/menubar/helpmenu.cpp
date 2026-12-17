@@ -34,9 +34,10 @@
 #include <QUrl>
 
 namespace Fooyin {
-HelpMenu::HelpMenu(ActionManager* actionManager, QObject* parent)
+HelpMenu::HelpMenu(ActionManager* actionManager, SettingsManager* settings, QObject* parent)
     : QObject{parent}
     , m_actionManager{actionManager}
+    , m_settings{settings}
     , m_aboutAction{new QAction(tr("&About"), this)}
 {
     auto* helpMenu = m_actionManager->actionContainer(Constants::Menus::Help);
@@ -89,7 +90,7 @@ void HelpMenu::showAboutDialog()
         return;
     }
 
-    m_aboutDialog = new AboutDialog(Utils::getMainWindow());
+    m_aboutDialog = new AboutDialog(m_settings, Utils::getMainWindow());
     m_aboutDialog->setAttribute(Qt::WA_DeleteOnClose);
     m_aboutDialog->show();
 }

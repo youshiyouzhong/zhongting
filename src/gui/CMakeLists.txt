@@ -713,6 +713,8 @@ set(SOURCES
     style/tooltipstyle.h
     systemtrayicon.cpp
     systemtrayicon.h
+    updatechecker.cpp
+    updatechecker.h
     theme/appearancecomponent.cpp
     theme/appearanceutils.cpp
     theme/appearanceutils.h
@@ -930,6 +932,7 @@ target_link_libraries(
     fooyin_gui
     PRIVATE #
         Fooyin::CorePrivate
+        Qt::Network
         Qt::Svg
     PUBLIC #
         Fooyin::Core

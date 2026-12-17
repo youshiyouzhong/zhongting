@@ -21,10 +21,61 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+# CPack's NSIS generator always requests admin and installs machine-wide. Patch the generated
+# script so the installer runs as a normal user and installs under %LOCALAPPDATA%. This is what
+# lets the in-app updater install a new build without a UAC prompt.
+$nsi = Get-ChildItem -Path $BUILD_DIR -Recurse -Filter "project.nsi" -File |
+    Where-Object { $_.FullName -match "_CPack_Packages" } |
+    Select-Object -First 1
+
+if (-not $nsi) {
+    Write-Error "Could not find the generated NSIS script; the installer would still require admin rights."
+    exit 1
+}
+
+Write-Host "Patching $($nsi.FullName) for a per-user install..."
+
+$content = Get-Content -LiteralPath $nsi.FullName -Raw
+$content = $content -replace 'RequestExecutionLevel admin', 'RequestExecutionLevel user'
+$content = $content -replace '(?m)^\s*SetShellVarContext all\s*$', 'SetShellVarContext current'
+$content = $content -replace '\$PROGRAMFILES64\\zhongting', '$LOCALAPPDATA\zhongting'
+$content = $content -replace '\$PROGRAMFILES\\zhongting', '$LOCALAPPDATA\zhongting'
+Set-Content -LiteralPath $nsi.FullName -Value $content -Encoding utf8BOM -NoNewline
+
+$makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+if (-not $makensis) {
+    $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+}
+
+Write-Host "Rebuilding installer with $makensis..."
+& $makensis $nsi.FullName
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "makensis failed with exit code $LASTEXITCODE."
+    exit $LASTEXITCODE
+}
+
+# makensis writes straight into the CPack staging folder, so put the rebuilt installer where
+# cpack originally left it before the artifacts are collected.
+$outLine = Select-String -LiteralPath $nsi.FullName -Pattern '^OutFile "(.+)"' | Select-Object -First 1
+if (-not $outLine) {
+    Write-Error "Could not read the installer output path from the NSIS script."
+    exit 1
+}
+
+$builtInstaller = $outLine.Matches[0].Groups[1].Value
+Copy-Item -LiteralPath $builtInstaller -Destination (Join-Path $BUILD_DIR (Split-Path $builtInstaller -Leaf)) -Force
+
 Write-Host "Moving packages to $ARTIFACTS_DIR..."
 $packageTypes = "*.zip", "*.exe"
 foreach ($type in $packageTypes) {
     Get-ChildItem -Path $BUILD_DIR -Filter $type -File | Move-Item -Destination $ARTIFACTS_DIR -Force
 }
+
+# The in-app updater verifies the download against this list before running the installer.
+$checksumLines = foreach ($file in Get-ChildItem -Path $ARTIFACTS_DIR -File | Where-Object { $_.Extension -in ".exe", ".zip" }) {
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    "$hash  $($file.Name)"
+}
+$checksumLines | Set-Content -LiteralPath (Join-Path $ARTIFACTS_DIR "checksums.txt") -Encoding utf8
 
 Write-Host "All packages have been moved to $ARTIFACTS_DIR"

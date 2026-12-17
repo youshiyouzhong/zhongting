@@ -51,6 +51,8 @@ if(WIN32)
 
     set(CPACK_NSIS_EXECUTABLES_DIRECTORY "${BIN_INSTALL_DIR}")
     set(CPACK_PACKAGE_INSTALL_DIRECTORY "zhongting")
+    # 按用户安装：装到 %LOCALAPPDATA%，不需要管理员权限。
+    set(CPACK_NSIS_INSTALL_ROOT "$LOCALAPPDATA")
     set(CPACK_INSTALL_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake/FooyinPostInstall.cmake")
 elseif(APPLE)
     set(CPACK_GENERATOR "DragNDrop")

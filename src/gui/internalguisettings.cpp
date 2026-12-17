@@ -242,6 +242,7 @@ GuiSettings::GuiSettings(SettingsManager* settingsManager)
                                                               u"Playlist/OpenFilesDestination"_s);
     m_settings->createSetting<Internal::OpenFilesReplaceQueue>(false, u"Playlist/OpenFilesReplaceQueue"_s);
     m_settings->createSetting<Internal::OpenFilesPlayQueue>(false, u"Playlist/OpenFilesPlayQueue"_s);
+    m_settings->createSetting<Internal::CheckForUpdates>(true, u"Interface/CheckForUpdates"_s);
     m_settings->createSetting<Internal::PlaylistTrackPreloadCount>(2000, u"Playlist/TrackPreloadCount"_s);
     m_settings->createSetting<Internal::PlaylistInlineTagEditing>(false, u"PlaylistWidget/InlineTagEditing"_s);
     m_settings->createSetting<Internal::PlaylistInlineEditDelayMs>(600, u"PlaylistWidget/InlineEditDelayMs"_s);
