@@ -85,6 +85,7 @@ class ScriptSubscription;
 class SystemTrayIcon;
 class ThemeRegistry;
 class UpdateChecker;
+class UpdateIndicator;
 class VerificationController;
 class UId;
 class ViewMenu;
@@ -285,6 +286,7 @@ private:
     QPointer<PlaylistManagerWidget> m_playlistManagerWidget;
     NowPlaying::FullScreenNowPlaying* m_fullScreenPlayer{nullptr};
     UpdateChecker* m_updateChecker{nullptr};
+    UpdateIndicator* m_updateIndicator{nullptr};
     bool m_mainWindowHiddenForNowPlaying{false};
     Widgets* m_widgets;
     ConversionController* m_conversionController;

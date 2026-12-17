@@ -59,6 +59,7 @@
 #include "theme/artworkpalettecontroller.h"
 #include "trackstatisticsdialog.h"
 #include "updatechecker.h"
+#include "updateindicator.h"
 #include "verification/verificationcontroller.h"
 #include "widgetmigration.h"
 #include "widgets.h"
@@ -137,6 +138,7 @@
 #include <QJsonObject>
 #include <QLineEdit>
 #include <QLoggingCategory>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeDatabase>
 #include <QMouseEvent>
@@ -378,6 +380,39 @@ void GuiApplication::startup()
 
     if(UpdateChecker::isSupported()) {
         m_updateChecker = new UpdateChecker(m_settings, this);
+
+        // Windows draws its own caption buttons, so the badge lives at the right end of the menu bar,
+        // next to that group and always visible while an update is in flight.
+        m_updateIndicator = new UpdateIndicator{m_menubar->menuBar()};
+        m_menubar->menuBar()->setCornerWidget(m_updateIndicator, Qt::TopRightCorner);
+
+        QObject::connect(m_updateChecker, &UpdateChecker::downloadStarted, m_updateIndicator,
+                         [this](const QString&) { m_updateIndicator->setDownloading(0); });
+        QObject::connect(m_updateChecker, &UpdateChecker::downloadProgress, m_updateIndicator,
+                         [this](int percent) { m_updateIndicator->setDownloading(percent); });
+        QObject::connect(m_updateChecker, &UpdateChecker::downloadReady, m_updateIndicator,
+                         [this](const QString& version) { m_updateIndicator->setReady(version); });
+        QObject::connect(m_updateChecker, &UpdateChecker::downloadFailed, m_updateIndicator,
+                         [this](const QString& reason) { m_updateIndicator->setFailed(reason); });
+
+        QObject::connect(m_updateIndicator, &UpdateIndicator::clicked, this, [this]() {
+            if(m_updateChecker->hasReadyUpdate()) {
+                QMessageBox prompt{QMessageBox::Question, tr("安装更新"),
+                                   tr("新版本 %1 已下载完成，是否现在安装？\n安装时终听会退出，完成后自动重新启动。")
+                                       .arg(m_updateChecker->readyVersion()),
+                                   QMessageBox::Yes | QMessageBox::No};
+                prompt.button(QMessageBox::Yes)->setText(tr("立即安装"));
+                prompt.button(QMessageBox::No)->setText(tr("稍后"));
+                if(prompt.exec() == QMessageBox::Yes) {
+                    m_updateChecker->installNow();
+                }
+                return;
+            }
+
+            // Nothing ready yet: either the download failed or it is still running, so try again.
+            m_updateChecker->check(true);
+        });
+
         // Give the player a moment to settle before asking GitHub; a failed check stays silent.
         QTimer::singleShot(15000, m_updateChecker, [this]() {
             if(m_updateChecker) {

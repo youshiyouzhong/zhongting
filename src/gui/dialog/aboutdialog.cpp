@@ -25,10 +25,12 @@
 #include <gui/iconloader.h>
 #include <utils/utils.h>
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSysInfo>
 
@@ -95,6 +97,25 @@ AboutDialog::AboutDialog(SettingsManager* settings, QWidget* parent)
     QPushButton* closeButton = buttonBox->button(QDialogButtonBox::Close);
     buttonBox->addButton(closeButton, QDialogButtonBox::AcceptRole);
     QObject::connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+
+    auto* checkButton = new QPushButton{QStringLiteral("检查更新"), this};
+    checkButton->setVisible(UpdateChecker::isSupported());
+    QObject::connect(checkButton, &QPushButton::clicked, this, [this]() {
+        if(m_updateChecker->hasReadyUpdate()) {
+            QMessageBox prompt{QMessageBox::Question, QStringLiteral("安装更新"),
+                               tr("新版本 %1 已下载完成，是否现在安装？").arg(m_updateChecker->readyVersion()),
+                               QMessageBox::Yes | QMessageBox::No};
+            prompt.button(QMessageBox::Yes)->setText(tr("立即安装"));
+            prompt.button(QMessageBox::No)->setText(tr("稍后"));
+            if(prompt.exec() == QMessageBox::Yes) {
+                m_updateChecker->installNow();
+            }
+            return;
+        }
+
+        m_updateChecker->check(true);
+    });
+    buttonBox->addButton(checkButton, QDialogButtonBox::ActionRole);
 
     refreshApplicationIcon();
 

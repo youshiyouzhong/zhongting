@@ -715,6 +715,8 @@ set(SOURCES
     systemtrayicon.h
     updatechecker.cpp
     updatechecker.h
+    updateindicator.cpp
+    updateindicator.h
     theme/appearancecomponent.cpp
     theme/appearanceutils.cpp
     theme/appearanceutils.h

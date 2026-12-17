@@ -24,15 +24,15 @@
 
 class QNetworkAccessManager;
 class QNetworkReply;
-class QProgressDialog;
 
 namespace Fooyin {
 class SettingsManager;
 
 /*!
- * Checks the GitHub release feed for a newer Windows build, downloads it, verifies its checksum and
- * hands the installer to Windows. Linux and macOS are left alone for now: their packaging is handled
- * by the distribution and by the AppImage updater respectively.
+ * Checks the GitHub release feed for a newer Windows build and downloads it in the background.
+ *
+ * Nothing is installed automatically: the UI shows progress, and once the installer has been
+ * verified the user decides when to run it through installNow().
  */
 class UpdateChecker : public QObject
 {
@@ -47,15 +47,28 @@ public:
     /*!
      * Asks GitHub for the latest release. A silent check only reports a newer version when one exists,
      * an interactive check also reports that the current build is up to date and surfaces errors.
+     * A newer version is downloaded straight away, with progress reported through downloadProgress().
      */
     void check(bool interactive);
+
+    /*! Runs the downloaded installer silently and restarts the player. */
+    void installNow();
+
+    /*! True when a downloaded, checksum-verified installer is waiting to be run. */
+    [[nodiscard]] bool hasReadyUpdate() const;
+    [[nodiscard]] QString readyVersion() const;
+
+Q_SIGNALS:
+    void downloadStarted(const QString& version);
+    void downloadProgress(int percent);
+    void downloadReady(const QString& version);
+    void downloadFailed(const QString& reason);
 
 private:
     void requestLatestRelease(bool interactive);
     void handleLatestRelease(QNetworkReply* reply, bool interactive);
     void requestChecksums();
     void startDownload();
-    void handleDownloadProgress(qint64 received, qint64 total);
     void finishDownload(QNetworkReply* reply);
     void verifyChecksum();
     void launchInstaller();
@@ -67,18 +80,14 @@ private:
     QNetworkAccessManager* m_network;
 
     bool m_interactive;
-    bool m_checksumsPending;
     bool m_cancelled;
 
     QString m_tag;
-    QString m_notes;
     QString m_assetName;
     QString m_assetUrl;
     QString m_checksumsUrl;
     QString m_checksum;
     QString m_installerPath;
-
-    QProgressDialog* m_progress;
 };
 
 /*! Removes the release body's markdown enough to be readable inside a plain message box. */
