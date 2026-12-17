@@ -40,6 +40,24 @@ $content = $content -replace 'RequestExecutionLevel admin', 'RequestExecutionLev
 $content = $content -replace '(?m)^\s*SetShellVarContext all\s*$', 'SetShellVarContext current'
 $content = $content -replace '\$PROGRAMFILES64\\zhongting', '$LOCALAPPDATA\zhongting'
 $content = $content -replace '\$PROGRAMFILES\\zhongting', '$LOCALAPPDATA\zhongting'
+
+$outFileMatch = [regex]::Match($content, '(?m)^\s*OutFile\s+"?([^"]+?)"?\s*$')
+if (-not $outFileMatch.Success) {
+    Write-Error "Could not read the installer output path from the NSIS script."
+    exit 1
+}
+$builtInstaller = $outFileMatch.Groups[1].Value.Trim()
+
+# Windows only shows a size in "Installed apps" when the uninstall key carries EstimatedSize.
+# CPack never writes it, so compute it from the staging payload and inject it into the script.
+$stagingName = [System.IO.Path]::GetFileNameWithoutExtension($builtInstaller)
+$stagingDir = Join-Path $nsi.Directory $stagingName
+$estimatedSizeKb = 0
+if (Test-Path -LiteralPath $stagingDir) {
+    $estimatedSizeKb = [int]((Get-ChildItem -LiteralPath $stagingDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1KB)
+}
+$content = "!define ZHONGTING_ESTIMATED_SIZE_KB $estimatedSizeKb`r`n" + $content
+$content = $content -replace 'WriteUninstaller "\$INSTDIR\\Uninstall\.exe"', ('WriteUninstaller "$INSTDIR\Uninstall.exe"' + "`r`n" + '  WriteRegDWORD SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\zhongting" "EstimatedSize" ${ZHONGTING_ESTIMATED_SIZE_KB}')
 Set-Content -LiteralPath $nsi.FullName -Value $content -Encoding utf8BOM -NoNewline
 
 $makensis = (Get-Command makensis -ErrorAction SilentlyContinue).Source
@@ -56,13 +74,6 @@ if ($LASTEXITCODE -ne 0) {
 
 # makensis writes straight into the CPack staging folder, so put the rebuilt installer where
 # cpack originally left it before the artifacts are collected.
-$outLine = Select-String -LiteralPath $nsi.FullName -Pattern '^\s*OutFile\s+"?([^"]+?)"?\s*$' | Select-Object -First 1
-if (-not $outLine) {
-    Write-Error "Could not read the installer output path from the NSIS script."
-    exit 1
-}
-
-$builtInstaller = $outLine.Matches[0].Groups[1].Value.Trim()
 Copy-Item -LiteralPath $builtInstaller -Destination (Join-Path $BUILD_DIR (Split-Path $builtInstaller -Leaf)) -Force
 
 Write-Host "Moving packages to $ARTIFACTS_DIR..."
