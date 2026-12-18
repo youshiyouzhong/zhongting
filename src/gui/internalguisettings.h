@@ -282,8 +282,8 @@ enum GuiInternalSettings : uint32_t
     OpenFilesDestination                     = 62 | Type::Int,
     OpenFilesReplaceQueue                    = 63 | Type::Bool,
     OpenFilesPlayQueue                       = 64 | Type::Bool,
-    CheckForUpdates                         = 65 | Type::Bool,
-    NowPlayingAccentBias                    = 66 | Type::Int,
+    CheckForUpdates                          = 65 | Type::Bool,
+    NowPlayingAccentBias                     = 66 | Type::Int,
 };
 Q_ENUM_NS(GuiInternalSettings)
 } // namespace Settings::Gui::Internal

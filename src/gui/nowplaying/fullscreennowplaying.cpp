@@ -30,8 +30,8 @@
 #include <core/playlist/playlisthandler.h>
 #include <gui/coverprovider.h>
 #include <gui/guiconstants.h>
-#include <gui/internalguisettings.h>
 #include <gui/iconloader.h>
+#include <gui/internalguisettings.h>
 #include <gui/widgets/playbackmodemenu.h>
 #include <gui/widgets/slider.h>
 #include <utils/settings/settingsmanager.h>
@@ -100,16 +100,16 @@
 
 namespace Fooyin::NowPlaying {
 namespace {
-constexpr int SeekStepMs = 5000;
-constexpr int SeekFineStepMs = 1000;
-constexpr int VolumeStep = 5;
+constexpr int SeekStepMs        = 5000;
+constexpr int SeekFineStepMs    = 1000;
+constexpr int VolumeStep        = 5;
 constexpr int LyricOffsetStepMs = 50;
 // Long enough to read as the page folding back into the artwork, short enough not to feel slow
 constexpr int CollapseDurationMs = 320;
 
 // The chrome stays out of the way while the pointer rests, and comes back on any input.
-constexpr int IdleHideMs     = 3200;
-constexpr int ChromeFadeMs   = 260;
+constexpr int IdleHideMs   = 3200;
+constexpr int ChromeFadeMs = 260;
 
 constexpr int TrackPanelMinWidth    = 260;
 constexpr int TrackPanelMaxWidth    = 420;
@@ -558,9 +558,9 @@ void Turntable::setAccentBias(Settings::Gui::Internal::AccentBias bias)
     refreshAccent();
 
     // The pressing is painted in the old family, so every layer tinted by it is rebuilt rather than merged.
-    m_plateCache  = QPixmap{};
-    m_recordCache = QPixmap{};
-    m_sheenCache  = QPixmap{};
+    m_plateCache        = QPixmap{};
+    m_recordCache       = QPixmap{};
+    m_sheenCache        = QPixmap{};
     m_labelArtCache     = QPixmap{};
     m_labelOverlayCache = QPixmap{};
     m_sheenSide         = 0.0;
@@ -628,8 +628,7 @@ void Turntable::advanceSpin()
     // second, which is what a full update() of the whole page used to cost.
     const TurntableGeometry geometry = turntableGeometry(rect());
     const qreal discR                = geometry.discRadius + geometry.plateSide * 0.03 + 2.0;
-    const QRect dirty{QRectF{geometry.discCenter.x() - discR, geometry.discCenter.y() - discR,
-                             discR * 2.0, discR * 2.0}
+    const QRect dirty{QRectF{geometry.discCenter.x() - discR, geometry.discCenter.y() - discR, discR * 2.0, discR * 2.0}
                           .toAlignedRect()
                           .intersected(rect())};
 
@@ -737,8 +736,8 @@ void Turntable::refreshAccent()
 
             // A face covers most of a portrait sleeve, but a face is not what the artwork reads as: a green
             // field with someone standing on it must still come out green, so skin tones vote quietly.
-            const bool skin = (hue >= 0.011F) && (hue <= 0.125F) && (hueSaturation >= 0.10F)
-                           && (hueSaturation <= 0.55F) && (hueValue >= 0.40F);
+            const bool skin = (hue >= 0.011F) && (hue <= 0.125F) && (hueSaturation >= 0.10F) && (hueSaturation <= 0.55F)
+                           && (hueValue >= 0.40F);
             const double vote = skin ? weight * SkinVotePenalty : weight;
 
             binRed[bin] += pixel.redF() * vote;
@@ -780,7 +779,9 @@ void Turntable::refreshAccent()
         // A face covers most portraits without being what the sleeve reads as. When skin tones win by a
         // hair over the field behind them the two are really tied, and the tie goes to the field, picked by
         // how much of the cover it fills. A warm sleeve with nobody on it wins by far and keeps its tone.
-        const auto isSkinBin = [](int bin) { return (bin >= 0) && (bin <= 2); };
+        const auto isSkinBin = [](int bin) {
+            return (bin >= 0) && (bin <= 2);
+        };
 
         if(isSkinBin(dominant)) {
             double fieldVivid{0.0};
@@ -1239,9 +1240,9 @@ void Turntable::buildLabelCaches()
     const bool light                 = pageColours().lightPage();
     const qreal dpr                  = devicePixelRatioF();
 
-    m_labelSide   = side;
-    m_labelAccent = m_accent;
-    m_labelLight  = light;
+    m_labelSide     = side;
+    m_labelAccent   = m_accent;
+    m_labelLight    = light;
     m_labelCoverKey = m_cover.isNull() ? -1 : m_cover.cacheKey();
 
     // The artwork is cropped and scaled once. Rotating a ready label is a translate, where rotating a
@@ -1372,7 +1373,7 @@ void Turntable::paintEvent(QPaintEvent* event)
     // and blitted per frame. Rebuilding four gradient stops on every rotation frame was a real share of
     // the page's cost on a raster window.
     if(m_sheenCache.isNull() || !qFuzzyCompare(m_sheenSide, side) || m_sheenAccent != m_accent
-        || m_sheenLight != lightPage) {
+       || m_sheenLight != lightPage) {
         buildSheenCache();
     }
 
@@ -1430,18 +1431,18 @@ void Turntable::paintEvent(QPaintEvent* event)
         painter.save();
         painter.translate(center);
         painter.rotate(m_angle);
-        painter.drawPixmap(QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia,
-                                 geometry.labelDia},
-                           m_labelArtCache,
-                           QRectF{0.0, 0.0, static_cast<qreal>(m_labelArtCache.width()),
-                                  static_cast<qreal>(m_labelArtCache.height())});
+        painter.drawPixmap(
+            QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia, geometry.labelDia},
+            m_labelArtCache,
+            QRectF{0.0, 0.0, static_cast<qreal>(m_labelArtCache.width()),
+                   static_cast<qreal>(m_labelArtCache.height())});
         painter.restore();
     }
 
     // Rim, rim shadow and the printed edge a pale pressing needs never move, so they are painted once
     // into a single overlay instead of three filled paths on every rotation frame.
     if(m_labelOverlayCache.isNull() || !qFuzzyCompare(m_labelSide, side) || m_labelAccent != m_accent
-        || m_labelLight != lightPage) {
+       || m_labelLight != lightPage) {
         buildLabelCaches();
     }
 
@@ -1750,8 +1751,8 @@ void FullScreenNowPlaying::buildUi()
     m_turntable = new Turntable{this};
     QObject::connect(m_turntable, &Turntable::clicked, this, [this]() { m_playerController->playPause(); });
     QObject::connect(m_turntable, &Turntable::contextMenuRequested, this, &FullScreenNowPlaying::showCoverMenu);
-    m_turntable->setAccentBias(
-        static_cast<Settings::Gui::Internal::AccentBias>(m_settings->value<Settings::Gui::Internal::NowPlayingAccentBias>()));
+    m_turntable->setAccentBias(static_cast<Settings::Gui::Internal::AccentBias>(
+        m_settings->value<Settings::Gui::Internal::NowPlayingAccentBias>()));
     content->addWidget(m_turntable, 1);
 
     auto* right = new QVBoxLayout;
@@ -1977,7 +1978,8 @@ void FullScreenNowPlaying::buildUi()
     m_hoverTip->setAlignment(Qt::AlignCenter);
     m_hoverTip->hide();
 
-    m_idleTimer = new QTimer{this};    m_idleTimer->setSingleShot(true);
+    m_idleTimer = new QTimer{this};
+    m_idleTimer->setSingleShot(true);
     m_idleTimer->setInterval(IdleHideMs);
     QObject::connect(m_idleTimer, &QTimer::timeout, this, [this]() { setChromeVisible(false); });
 
@@ -2088,8 +2090,7 @@ void FullScreenNowPlaying::toggleShortcutPanel()
     m_shortcutPanel->adjustSize();
     const QSize hint  = m_shortcutPanel->sizeHint();
     const QSize panel = QSize{std::min(hint.width(), width() - 80), hint.height()};
-    m_shortcutPanel->setGeometry(QRect{QPoint{(width() - panel.width()) / 2, (height() - panel.height()) / 3},
-                                      panel});
+    m_shortcutPanel->setGeometry(QRect{QPoint{(width() - panel.width()) / 2, (height() - panel.height()) / 3}, panel});
     m_shortcutPanel->show();
     m_shortcutPanel->raise();
 }
@@ -2280,7 +2281,7 @@ void FullScreenNowPlaying::currentTrackChanged(const Track& track)
     // The full-size cover and the blurred backdrop of the outgoing track are dropped before the new
     // ones are fetched. Skipping this kept a 2048px bitmap per song alive in the cover cache chain and
     // made memory climb over a long listening session.
-    m_cover = QPixmap{};
+    m_cover      = QPixmap{};
     m_background = QPixmap{};
     m_backgroundKey.clear();
 
@@ -2478,9 +2479,8 @@ void FullScreenNowPlaying::updateUpNext()
                     = playlist->nextTrackFrom(current.indexInPlaylist, 1, m_playerController->playMode());
 
                 if(upcoming.isValid()) {
-                    const QString title = upcoming.title().isEmpty()
-                                            ? QFileInfo{upcoming.filepath()}.completeBaseName()
-                                            : upcoming.title();
+                    const QString title = upcoming.title().isEmpty() ? QFileInfo{upcoming.filepath()}.completeBaseName()
+                                                                     : upcoming.title();
                     const QString artist = upcoming.artist();
 
                     next = artist.isEmpty() ? QStringLiteral("接下来 · %1").arg(title)
@@ -2546,7 +2546,7 @@ void FullScreenNowPlaying::loadCover()
         m_coverWatcher = nullptr;
     }
 
-    auto* watcher = new QFutureWatcher<QPixmap>{this};
+    auto* watcher         = new QFutureWatcher<QPixmap>{this};
     const Track requested = m_track;
 
     QObject::connect(watcher, &QFutureWatcher<QPixmap>::finished, this, [this, watcher, requested]() {
@@ -2591,7 +2591,7 @@ void FullScreenNowPlaying::loadLyrics()
 void FullScreenNowPlaying::refreshBackground()
 {
     if(m_cover.isNull() || !m_hasArtwork || width() <= 0 || height() <= 0) {
-        m_background      = QPixmap{};
+        m_background = QPixmap{};
         m_backgroundKey.clear();
         update();
         return;
@@ -2614,8 +2614,8 @@ void FullScreenNowPlaying::refreshBackground()
     // Halving repeatedly instead of jumping straight to a thumbnail is what keeps the gradient smooth:
     // a single 26 px downscale bands the soft areas of the backdrop.
     while(image.width() > 96 || image.height() > 96) {
-        image = image.scaled(std::max(48, image.width() / 2), std::max(48, image.height() / 2),
-                             Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        image = image.scaled(std::max(48, image.width() / 2), std::max(48, image.height() / 2), Qt::KeepAspectRatio,
+                             Qt::SmoothTransformation);
     }
 
     const QSize pixelTarget{static_cast<int>(std::round(target.width() * dpr)),
@@ -2803,8 +2803,8 @@ void FullScreenNowPlaying::showHoverTip(const QString& text, QWidget* anchor, in
     m_hoverTip->adjustSize();
 
     const QPoint anchorOrigin = anchor->mapTo(this, QPoint{0, 0});
-    int x = anchorOrigin.x() + xPos - (m_hoverTip->width() / 2);
-    x     = std::clamp(x, 8, std::max(8, width() - m_hoverTip->width() - 8));
+    int x                     = anchorOrigin.x() + xPos - (m_hoverTip->width() / 2);
+    x                         = std::clamp(x, 8, std::max(8, width() - m_hoverTip->width() - 8));
 
     int y = anchorOrigin.y() - m_hoverTip->height() - 8;
     if(y < 4) {
@@ -2835,9 +2835,9 @@ void FullScreenNowPlaying::nudgeLyricOffset(int deltaMs)
 
     // Positive offset means the lyrics wait for the music, so the read-out is worded that way.
     const QString text = m_lyricOffset == 0 ? QStringLiteral("歌词偏移 0 ms · 已记住")
-                                           : QStringLiteral("歌词偏移 %1%2 ms · 已记住")
-                                                 .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
-                                                 .arg(m_lyricOffset);
+                                            : QStringLiteral("歌词偏移 %1%2 ms · 已记住")
+                                                  .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
+                                                  .arg(m_lyricOffset);
     showHoverTip(text, m_lyrics, m_lyrics->width() / 2);
 }
 
@@ -2898,7 +2898,7 @@ void FullScreenNowPlaying::openCoverLightbox()
     dialog.setStyleSheet(QStringLiteral("background: #101013;"));
 
     QScreen* targetScreen = screen();
-    const QSize available  = targetScreen ? targetScreen->availableGeometry().size() : QSize{1280, 800};
+    const QSize available = targetScreen ? targetScreen->availableGeometry().size() : QSize{1280, 800};
     const QSize limit{static_cast<int>(available.width() * 0.88), static_cast<int>(available.height() * 0.88)};
 
     QPixmap shown = m_cover;
@@ -2971,7 +2971,7 @@ void FullScreenNowPlaying::attachCoverImage()
     TrackCoverData coverData;
     coverData.tracks = TrackList{m_track};
     coverData.coverData.emplace(Track::Cover::Front,
-                               CoverImage{.mimeType = QMimeDatabase().mimeTypeForData(image).name(), .data = image});
+                                CoverImage{.mimeType = QMimeDatabase().mimeTypeForData(image).name(), .data = image});
 
     m_library->writeTrackCovers(coverData).finished.then(this, [this](const WriteResult&) {
         m_cover = QPixmap{};
@@ -3005,7 +3005,6 @@ void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
         attachCoverImage();
     }
 }
-
 
 void FullScreenNowPlaying::buildTrackListPanel()
 {
@@ -3062,8 +3061,7 @@ void FullScreenNowPlaying::buildTrackListPanel()
     m_trackListView->setSelectionMode(QAbstractItemView::SingleSelection);
     m_trackListView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     m_trackListView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    m_trackListView->setItemDelegate(
-        new TrackRowDelegate{m_trackListView, trackRowHeight(), fontScale()});
+    m_trackListView->setItemDelegate(new TrackRowDelegate{m_trackListView, trackRowHeight(), fontScale()});
     m_trackListView->setCursor(Qt::PointingHandCursor);
     QObject::connect(m_trackListView, &QListWidget::itemClicked, this,
                      [this](QListWidgetItem* item) { playTrackAt(m_trackListView->row(item)); });
@@ -3566,7 +3564,7 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
         return QWidget::eventFilter(watched, event);
     }
 
-    auto* widget = qobject_cast<QWidget*>(watched);
+    auto* widget      = qobject_cast<QWidget*>(watched);
     const bool inPage = widget && widget->window() == this;
 
     if(inPage) {
@@ -3612,11 +3610,12 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
                 hideHoverTip();
                 break;
             case QEvent::Wheel: {
-                const auto* wheel  = static_cast<QWheelEvent*>(event);
-                const int step     = (wheel->modifiers() & Qt::ShiftModifier) ? SeekFineStepMs : SeekStepMs;
-                const int forward  = (wheel->angleDelta().y() >= 0) ? 1 : -1;
-                const int position = m_seeking ? m_seek->value() : static_cast<int>(m_playerController->currentPosition());
-                const int target   = std::clamp(position + (forward * step), 0, m_seek->maximum());
+                const auto* wheel = static_cast<QWheelEvent*>(event);
+                const int step    = (wheel->modifiers() & Qt::ShiftModifier) ? SeekFineStepMs : SeekStepMs;
+                const int forward = (wheel->angleDelta().y() >= 0) ? 1 : -1;
+                const int position
+                    = m_seeking ? m_seek->value() : static_cast<int>(m_playerController->currentPosition());
+                const int target = std::clamp(position + (forward * step), 0, m_seek->maximum());
 
                 // Holding Shift gives a one second nudge, which is what makes a precise cue possible
                 // without dragging the thumb.
