@@ -30,6 +30,7 @@
 #include <core/playlist/playlisthandler.h>
 #include <gui/coverprovider.h>
 #include <gui/guiconstants.h>
+#include <gui/internalguisettings.h>
 #include <gui/iconloader.h>
 #include <gui/widgets/playbackmodemenu.h>
 #include <gui/widgets/slider.h>
@@ -120,6 +121,11 @@ constexpr int TrackListButtonSize   = 44;
 constexpr int TrackListButtonMargin = 38;
 constexpr int TransportButtonSize   = 48;
 constexpr int TransportSpacing      = 16;
+
+/*! Skin tones still vote, but quietly: a face covers most portraits without being what the sleeve reads as. */
+constexpr double SkinVotePenalty = 0.35;
+/*! How far skin tones must beat the field behind them before they are taken as the sleeve's own colour. */
+constexpr double SkinTieMargin = 1.35;
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -542,6 +548,28 @@ QColor Turntable::accent() const
     return m_accent;
 }
 
+void Turntable::setAccentBias(Settings::Gui::Internal::AccentBias bias)
+{
+    if(m_accentBias == bias) {
+        return;
+    }
+
+    m_accentBias = bias;
+    refreshAccent();
+
+    // The pressing is painted in the old family, so every layer tinted by it is rebuilt rather than merged.
+    m_plateCache  = QPixmap{};
+    m_recordCache = QPixmap{};
+    m_sheenCache  = QPixmap{};
+    m_labelArtCache     = QPixmap{};
+    m_labelOverlayCache = QPixmap{};
+    m_sheenSide         = 0.0;
+    m_labelSide         = 0.0;
+    m_labelCoverKey     = -1;
+    m_recordSide        = 0.0;
+    update();
+}
+
 void Turntable::refreshTheme()
 {
     // Both the chassis and the pressing take their tone from the palette, so both caches are dropped and
@@ -664,6 +692,8 @@ void Turntable::refreshAccent()
     std::array<double, BinCount> binRed{};
     std::array<double, BinCount> binGreen{};
     std::array<double, BinCount> binBlue{};
+    /*! How much of the cover each family covers, by light rather than by vividness. */
+    std::array<double, BinCount> binArea{};
     double chromaticPixels{0.0};
 
     double neutralRed{0.0};
@@ -698,13 +728,24 @@ void Turntable::refreshAccent()
 
             const int bin = std::clamp(static_cast<int>(hue * BinCount), 0, BinCount - 1);
 
-            // Vivid colour wins over a large area of dull colour, which is what the eye does too.
-            const double weight = hueSaturation * hueSaturation * hueValue;
+            // Vivid colour wins over a large area of dull colour, which is what the eye does too. Area
+            // mode instead lets every pixel vote by how much light it carries, so a big calm backdrop is
+            // not lost to a small intense patch.
+            const bool areaBias = (m_accentBias == Settings::Gui::Internal::AccentBias::Area);
+            const double weight = areaBias ? static_cast<double>(hueValue)
+                                           : static_cast<double>(hueSaturation * hueSaturation * hueValue);
 
-            binRed[bin] += pixel.redF() * weight;
-            binGreen[bin] += pixel.greenF() * weight;
-            binBlue[bin] += pixel.blueF() * weight;
-            binWeight[bin] += weight;
+            // A face covers most of a portrait sleeve, but a face is not what the artwork reads as: a green
+            // field with someone standing on it must still come out green, so skin tones vote quietly.
+            const bool skin = (hue >= 0.011F) && (hue <= 0.125F) && (hueSaturation >= 0.10F)
+                           && (hueSaturation <= 0.55F) && (hueValue >= 0.40F);
+            const double vote = skin ? weight * SkinVotePenalty : weight;
+
+            binRed[bin] += pixel.redF() * vote;
+            binGreen[bin] += pixel.greenF() * vote;
+            binBlue[bin] += pixel.blueF() * vote;
+            binWeight[bin] += vote;
+            binArea[bin] += static_cast<double>(hueValue);
             chromaticPixels += 1.0;
         }
     }
@@ -733,6 +774,31 @@ void Turntable::refreshAccent()
         for(int bin{0}; bin < BinCount; ++bin) {
             if(binWeight[bin] > binWeight[dominant]) {
                 dominant = bin;
+            }
+        }
+
+        // A face covers most portraits without being what the sleeve reads as. When skin tones win by a
+        // hair over the field behind them the two are really tied, and the tie goes to the field, picked by
+        // how much of the cover it fills. A warm sleeve with nobody on it wins by far and keeps its tone.
+        const auto isSkinBin = [](int bin) { return (bin >= 0) && (bin <= 2); };
+
+        if(isSkinBin(dominant)) {
+            double fieldVivid{0.0};
+            for(int bin{3}; bin < BinCount; ++bin) {
+                fieldVivid = std::max(fieldVivid, binWeight[bin]);
+            }
+
+            if((fieldVivid > 0.0) && (binWeight[dominant] < (fieldVivid * SkinTieMargin))) {
+                int field{-1};
+                for(int bin{3}; bin < BinCount; ++bin) {
+                    if((field < 0) || (binArea[bin] > binArea[field])) {
+                        field = bin;
+                    }
+                }
+
+                if(field >= 0) {
+                    dominant = field;
+                }
             }
         }
 
@@ -1684,6 +1750,8 @@ void FullScreenNowPlaying::buildUi()
     m_turntable = new Turntable{this};
     QObject::connect(m_turntable, &Turntable::clicked, this, [this]() { m_playerController->playPause(); });
     QObject::connect(m_turntable, &Turntable::contextMenuRequested, this, &FullScreenNowPlaying::showCoverMenu);
+    m_turntable->setAccentBias(
+        static_cast<Settings::Gui::Internal::AccentBias>(m_settings->value<Settings::Gui::Internal::NowPlayingAccentBias>()));
     content->addWidget(m_turntable, 1);
 
     auto* right = new QVBoxLayout;
@@ -2189,6 +2257,19 @@ void FullScreenNowPlaying::connectPlayer()
     m_settings->subscribe<Settings::Core::VolumeControlEnabled>(this, [this](bool enabled) {
         m_volume->setVisible(enabled);
         m_volumeIcon->setVisible(enabled);
+    });
+    m_settings->subscribe<Settings::Gui::Internal::NowPlayingAccentBias>(this, [this](int bias) {
+        if(m_turntable != nullptr) {
+            m_turntable->setAccentBias(static_cast<Settings::Gui::Internal::AccentBias>(bias));
+        }
+
+        // The backdrop, the chrome and the words are all washed from the accent, so the whole page is
+        // re-tinted rather than waiting for the next track. The blurred backdrop is cached by artwork, not
+        // by tone, so it is dropped first or the old tint would stay on screen.
+        m_background = QPixmap{};
+        m_backgroundKey.clear();
+        refreshBackground();
+        applyPageTheme();
     });
 }
 

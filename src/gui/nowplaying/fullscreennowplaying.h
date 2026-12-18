@@ -21,6 +21,7 @@
 
 #include <core/player/playerdefs.h>
 #include <core/track.h>
+#include <gui/internalguisettings.h>
 
 #include <QColor>
 #include <QIcon>
@@ -69,6 +70,12 @@ public:
     void setPlaying(bool playing);
     void refreshTheme();
 
+    /*!
+     * Lets the user say whether saturated colour or covered area decides the colour of the pressing.
+     * The accent is resampled and the cached layers rebuilt, so a change shows up on the current track.
+     */
+    void setAccentBias(Settings::Gui::Internal::AccentBias bias);
+
     /*! The colour the pressing reads as, taken from the artwork. The page tints its backdrop with it. */
     [[nodiscard]] QColor accent() const;
 
@@ -103,6 +110,7 @@ private:
     /*! Label rim, rim shadow and the printed edge a pale pressing needs, all fixed in place. */
     QPixmap m_labelOverlayCache;
     QColor m_accent;
+    Settings::Gui::Internal::AccentBias m_accentBias{Settings::Gui::Internal::AccentBias::Vivid};
     qreal m_recordSide;
     qreal m_sheenSide{0.0};
     QColor m_sheenAccent;

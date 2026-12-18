@@ -192,6 +192,16 @@ constexpr auto SelectionRubberBand   = "Interface/SelectionRubberBand";
 
 constexpr auto DefaultCoverFlowCacheSize = 32;
 
+/*!
+ * How the now playing page picks the colour the artwork reads as. Vivid lets saturated colour outvote a
+ * large calm field, Area lets every pixel vote by how much light it carries so a big backdrop wins.
+ */
+enum class AccentBias : uint8_t
+{
+    Vivid = 0,
+    Area,
+};
+
 constexpr auto LayoutTransitionEnabled        = "Interface/LayoutTransitionEnabled";
 constexpr auto LayoutTransitionDuration       = "Interface/LayoutTransitionDuration";
 constexpr auto LayoutTransitionMethod         = "Interface/LayoutTransitionMethod";
@@ -273,6 +283,7 @@ enum GuiInternalSettings : uint32_t
     OpenFilesReplaceQueue                    = 63 | Type::Bool,
     OpenFilesPlayQueue                       = 64 | Type::Bool,
     CheckForUpdates                         = 65 | Type::Bool,
+    NowPlayingAccentBias                    = 66 | Type::Int,
 };
 Q_ENUM_NS(GuiInternalSettings)
 } // namespace Settings::Gui::Internal
