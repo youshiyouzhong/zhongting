@@ -1190,6 +1190,11 @@ void Turntable::buildLabelCaches()
         const int pixelSide = std::max(1, qRound(labelDia * dpr));
         QImage art          = square.scaled(pixelSide, pixelSide, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
 
+        // The cover carried a device pixel ratio of its own, and scaling keeps it. Left in place, every
+        // coordinate below would be read as a device independent point and the circular mask would clear
+        // the wrong area. The cached label is plain pixels from here on.
+        art.setDevicePixelRatio(1.0);
+
         if(art.format() != QImage::Format_ARGB32_Premultiplied) {
             art = art.convertToFormat(QImage::Format_ARGB32_Premultiplied);
         }
@@ -1211,7 +1216,6 @@ void Turntable::buildLabelCaches()
         maskPainter.fillRect(art.rect(), Qt::transparent);
 
         m_labelArtCache = QPixmap::fromImage(art);
-        m_labelArtCache.setDevicePixelRatio(dpr);
     }
 
     const qreal pad = labelOverlayPad(side);
