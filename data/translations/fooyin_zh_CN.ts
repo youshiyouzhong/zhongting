@@ -19042,6 +19042,31 @@ Remove original: deletes the previous file or tag after saving.</source>
         <translation>常规</translation>
     </message>
     <message>
+        <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="119"/>
+        <source>Full screen page</source>
+        <translation>全屏播放页</translation>
+    </message>
+    <message>
+        <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="122"/>
+        <source>Vivid colour</source>
+        <translation>鲜艳优先</translation>
+    </message>
+    <message>
+        <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="123"/>
+        <source>Covered area</source>
+        <translation>面积优先</translation>
+    </message>
+    <message>
+        <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="124"/>
+        <source>How the record and the backdrop take their colour from the artwork.</source>
+        <translation>唱片与背景的颜色如何从封面中提取。</translation>
+    </message>
+    <message>
+        <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="126"/>
+        <source>Colour from artwork</source>
+        <translation>封面取色</translation>
+    </message>
+    <message>
         <location filename="../../src/gui/nowplayingoutput/nowplayingoutputpage.cpp" line="121"/>
         <source>Format</source>
         <translation>格式</translation>
