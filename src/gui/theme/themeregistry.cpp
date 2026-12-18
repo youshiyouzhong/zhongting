@@ -20,6 +20,9 @@
 #include <gui/theme/themeregistry.h>
 
 #include <QFontDatabase>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonParseError>
 
 using namespace Qt::StringLiterals;
 
@@ -83,6 +86,148 @@ FyTheme makeTheme(const QString& name, int id, int index, const ThemeColours& co
                      {PaletteKey{QPalette::PlaceholderText}, QColor(colours.placeholderText)}};
 
     return theme;
+}
+
+// Shared widget appearance for the modern presets. Palette roles keep the geometry identical for the
+// light and dark variants, so only the palette below differs.
+QJsonObject modernAppearance()
+{
+    static const QJsonObject appearance = [] {
+        const QByteArray json = QByteArrayLiteral(R"json({
+  "transitionDuration": 150,
+  "layout": {
+    "horizontalSpacing": 8, "verticalSpacing": 8,
+    "leftMargin": 10, "topMargin": 10, "rightMargin": 10, "bottomMargin": 10
+  },
+  "frame": {
+    "borderWidth": 1, "radius": 10,
+    "borderColour": {"role": "Mid"}, "borderOpacity": 18,
+    "separator": {"width": 1, "inset": 0, "colour": {"role": "Mid"}, "opacity": 20}
+  },
+  "itemView": {
+    "verticalPadding": 6, "textPadding": 6, "treeTextPadding": 4,
+    "horizontalInset": 2, "verticalInset": 2, "radius": 8, "customBorderWidth": 0,
+    "normal": {"backgroundColour": {"role": "Base"}, "backgroundOpacity": 100, "borderWidth": 0},
+    "alternate": {"backgroundColour": {"role": "AlternateBase"}, "backgroundOpacity": 100},
+    "hovered": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 8, "borderWidth": 0},
+    "selected": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 14, "borderWidth": 0},
+    "selectedHovered": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 20, "borderWidth": 0},
+    "focus": {"keyboardOnly": true, "width": 1, "inset": 0, "colour": {"role": "Highlight"}, "opacity": 60},
+    "branch": {
+      "lineWidth": 1, "lineColour": {"role": "WindowText"}, "lineOpacity": 22,
+      "selectedLineColour": {"role": "Highlight"}, "selectedLineOpacity": 60,
+      "arrowExtent": 18, "filledArrows": true, "arrowSize": 8, "arrowWidth": 1.4,
+      "arrowColour": {"role": "WindowText"}, "hoveredArrowColour": {"role": "WindowText"},
+      "selectedArrowColour": {"role": "WindowText"}
+    }
+  },
+  "header": {
+    "horizontalPadding": 10, "verticalPadding": 8,
+    "normal": {"backgroundColour": {"role": "Window"}, "backgroundOpacity": 100, "foregroundColour": {"role": "WindowText"}},
+    "hovered": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 8},
+    "pressed": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 16},
+    "sorted": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 6},
+    "border": {"width": 0},
+    "separator": {"width": 1, "colour": {"role": "Mid"}, "opacity": 25}
+  },
+  "scrollBar": {
+    "width": 10, "minimumThumbLength": 40,
+    "normal": {"sideInset": 2, "endInset": 2, "cornerRadius": 3, "borderWidth": 0,
+               "backgroundColour": {"role": "WindowText"}, "opacity": 22},
+    "hovered": {"opacity": 34},
+    "pressed": {"opacity": 45},
+    "disabled": {"opacity": 10},
+    
+    "autoHide": {"enabled": true, "hideDelay": 1200, "fadeDuration": 220}
+  },
+  "tab": {
+    "design": "flat", "horizontalPadding": 14, "verticalPadding": 8, "inset": 0, "radius": 8,
+    "normal": {"backgroundOpacity": 0},
+    "hovered": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 8},
+    "selected": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 12},
+    "selectedHovered": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 16},
+    "accent": {"width": 2, "margin": 0, "inset": 2, "rounded": true, "colour": {"role": "Highlight"}}
+  },
+  "pushButton": {
+    "minimumHeight": 34, "horizontalPadding": 16, "verticalPadding": 8, "radius": 8,
+    "normal": {"backgroundColour": {"role": "Button"}, "borderWidth": 1, "borderColour": {"role": "Mid"}},
+    "hovered": {"tintColour": {"role": "WindowText"}, "tintOpacity": 7},
+    "pressed": {"tintColour": {"role": "WindowText"}, "tintOpacity": 14},
+    "checked": {"tintColour": {"role": "Highlight"}, "tintOpacity": 12}
+  },
+  "toolButton": {
+    "radius": 8, "horizontalPadding": 8, "verticalPadding": 6,
+    "normal": {"backgroundVisible": false, "borderVisible": false, "borderWidth": 0},
+    "hovered": {"backgroundVisible": true, "backgroundColour": {"role": "Highlight"},
+                "tintColour": {"role": "Highlight"}, "tintOpacity": 8},
+    "pressed": {"tintOpacity": 16},
+    "checked": {"tintColour": {"role": "Highlight"}, "tintOpacity": 12}
+  },
+  "lineEdit": {
+    "minimumHeight": 32, "horizontalPadding": 10, "verticalPadding": 6, "radius": 8,
+    "normal": {"backgroundColour": {"role": "Base"}, "borderWidth": 1, "borderColour": {"role": "Mid"}},
+    "hovered": {"borderColour": {"role": "Highlight"}},
+    "focused": {"borderColour": {"role": "Highlight"}, "borderWidth": 1},
+    "disabled": {"borderColour": {"role": "Mid"}}
+  },
+  "comboBox": {
+    "minimumHeight": 32, "horizontalPadding": 10, "verticalPadding": 6, "radius": 8,
+    "normal": {"backgroundColour": {"role": "Base"}, "borderWidth": 1, "borderColour": {"role": "Mid"}},
+    "hovered": {"borderColour": {"role": "Highlight"}},
+    "focused": {"borderColour": {"role": "Highlight"}, "borderWidth": 1},
+    "disabled": {"borderColour": {"role": "Mid"}}
+  },
+  "spinBox": {
+    "minimumHeight": 32, "horizontalPadding": 10, "verticalPadding": 6, "radius": 8,
+    "normal": {"backgroundColour": {"role": "Base"}, "borderWidth": 1, "borderColour": {"role": "Mid"}},
+    "hovered": {"borderColour": {"role": "Highlight"}},
+    "focused": {"borderColour": {"role": "Highlight"}, "borderWidth": 1},
+    "disabled": {"borderColour": {"role": "Mid"}}
+  },
+  "menu": {
+    "horizontalPadding": 8, "verticalPadding": 6, "inset": 0, "radius": 10,
+    "panel": {"backgroundColour": {"role": "Window"}, "backgroundOpacity": 100,
+              "borderWidth": 1, "borderColour": {"role": "Mid"}, "borderOpacity": 22, "radius": 10},
+    "normal": {"foregroundColour": {"role": "WindowText"}},
+    "selected": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 100,
+                 "foregroundColour": {"role": "HighlightedText"}},
+    "pressed": {"backgroundColour": {"role": "Highlight"}, "backgroundOpacity": 85}
+  },
+  "toolTip": {
+    "padding": 10, "radius": 8, "borderWidth": 1,
+    "backgroundColour": {"role": "ToolTipBase"}, "foregroundColour": {"role": "ToolTipText"},
+    "borderColour": {"role": "Mid"}, "borderOpacity": 20
+  },
+  "checkBox": {
+    "indicatorExtent": 18, "labelSpacing": 8, "inset": 0, "radius": 6, "markSize": 8, "markWidth": 1.6,
+    "normal": {"backgroundColour": {"role": "Base"}, "borderWidth": 1, "borderColour": {"role": "Mid"},
+               "checkedBackgroundColour": {"role": "Highlight"}, "checkedBorderColour": {"role": "Highlight"},
+               "markColour": {"role": "HighlightedText"}, "uncheckedBorderOpacity": 70},
+    "hovered": {"borderColour": {"role": "Highlight"}}
+  },
+  "radioButton": {
+    "indicatorExtent": 18, "labelSpacing": 8, "inset": 0, "markSize": 8,
+    "normal": {"backgroundColour": {"role": "Base"}, "borderWidth": 1, "borderColour": {"role": "Mid"},
+               "checkedBackgroundColour": {"role": "Highlight"}, "checkedBorderColour": {"role": "Highlight"},
+               "markColour": {"role": "HighlightedText"}, "uncheckedBorderOpacity": 70},
+    "hovered": {"borderColour": {"role": "Highlight"}}
+  },
+  "groupBox": {
+    "horizontalPadding": 14, "verticalPadding": 10, "radius": 10, "borderWidth": 1,
+    "normal": {"backgroundVisible": false, "borderColour": {"role": "Mid"}, "titleColour": {"role": "WindowText"}}
+  },
+  "dockWidget": {"titleMargin": 8, "buttonMargin": 6}
+})json");
+
+        QJsonParseError error{};
+        const auto document = QJsonDocument::fromJson(json, &error);
+        if(error.error != QJsonParseError::NoError) {
+            qWarning() << "Theme appearance JSON is invalid:" << error.errorString() << error.offset;
+        }
+        return document.object();
+    }();
+
+    return appearance;
 }
 } // namespace
 
@@ -372,5 +517,53 @@ void ThemeRegistry::loadDefaults()
                               .toolTipBase       = 0xcdd6f4,
                               .toolTipText       = 0x1e1e2e,
                               .placeholderText   = 0x7f849c}));
+
+    const auto appearance = modernAppearance();
+
+    auto modernLight       = makeTheme(u"现代浅色"_s, 11, 11,
+                                       {.windowText        = 0x1a1d23,
+                                        .disabledText      = 0x9aa3b2,
+                                        .button            = 0xffffff,
+                                        .light             = 0xffffff,
+                                        .midlight          = 0xf1f3f7,
+                                        .dark              = 0xc6ccd8,
+                                        .mid               = 0xdfe3ea,
+                                        .base              = 0xffffff,
+                                        .window            = 0xf3f4f7,
+                                        .shadow            = 0xb4bcca,
+                                        .highlight         = 0x4c6fff,
+                                        .disabledHighlight = 0xe4e7ef,
+                                        .highlightedText   = 0xffffff,
+                                        .link              = 0x3a5be0,
+                                        .linkVisited       = 0x7a58d0,
+                                        .alternateBase     = 0xf8f9fb,
+                                        .toolTipBase       = 0xffffff,
+                                        .toolTipText       = 0x1a1d23,
+                                        .placeholderText   = 0x9aa3b2});
+    modernLight.appearance = appearance;
+    addDefaultItem(modernLight);
+
+    auto modernDark       = makeTheme(u"现代深色"_s, 12, 12,
+                                      {.windowText        = 0xe7eaf1,
+                                       .disabledText      = 0x7c8494,
+                                       .button            = 0x23272f,
+                                       .light             = 0x2f343d,
+                                       .midlight          = 0x282d35,
+                                       .dark              = 0x0e1014,
+                                       .mid               = 0x3b424e,
+                                       .base              = 0x191c22,
+                                       .window            = 0x15171c,
+                                       .shadow            = 0x000000,
+                                       .highlight         = 0x6c8cff,
+                                       .disabledHighlight = 0x2c3139,
+                                       .highlightedText   = 0x0d1020,
+                                       .link              = 0x7ea2ff,
+                                       .linkVisited       = 0xb08cff,
+                                       .alternateBase     = 0x1d2027,
+                                       .toolTipBase       = 0x23272f,
+                                       .toolTipText       = 0xe7eaf1,
+                                       .placeholderText   = 0x7c8494});
+    modernDark.appearance = appearance;
+    addDefaultItem(modernDark);
 }
 } // namespace Fooyin
