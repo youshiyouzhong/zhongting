@@ -100,8 +100,6 @@ private:
     QLabel* m_scaleAmountLabel;
     QSpinBox* m_scaleAmount;
 
-    QComboBox* m_accentBias;
-
     QCheckBox* m_overrideMargin;
     QSpinBox* m_editableLayoutMargin;
 
@@ -142,7 +140,6 @@ GuiGeneralPageWidget::GuiGeneralPageWidget(LayoutProvider* layoutProvider, Edita
     , m_scaleDirection{new QComboBox(this)}
     , m_scaleAmountLabel{new QLabel(tr("Scale amount") + u":"_s, this)}
     , m_scaleAmount{new QSpinBox(this)}
-    , m_accentBias{new QComboBox(this)}
     , m_overrideMargin{new QCheckBox(tr("Override root margin") + u":"_s, this)}
     , m_editableLayoutMargin{new QSpinBox(this)}
     , m_splitterHandles{new QCheckBox(tr("Show splitter handles"), this)}
@@ -272,18 +269,6 @@ GuiGeneralPageWidget::GuiGeneralPageWidget(LayoutProvider* layoutProvider, Edita
     toolButtonGroupLayout->addWidget(m_buttonRaise);
     toolButtonGroupLayout->addWidget(m_buttonStretch);
 
-    auto* nowPlayingGroup       = new QGroupBox(tr("Now Playing"), this);
-    auto* nowPlayingGroupLayout = new QGridLayout(nowPlayingGroup);
-
-    m_accentBias->addItem(tr("Vivid colour"), static_cast<int>(AccentBias::Vivid));
-    m_accentBias->addItem(tr("Covered area"), static_cast<int>(AccentBias::Area));
-    m_accentBias->setToolTip(
-        tr("How the full screen page picks the colour of the record and its backdrop from the artwork."));
-
-    nowPlayingGroupLayout->addWidget(new QLabel(tr("Colour from artwork") + u":"_s, nowPlayingGroup), 0, 0);
-    nowPlayingGroupLayout->addWidget(m_accentBias, 0, 1);
-    nowPlayingGroupLayout->setColumnStretch(2, 1);
-
     auto* mainLayout = new QGridLayout(this);
 
     row = 0;
@@ -292,7 +277,6 @@ GuiGeneralPageWidget::GuiGeneralPageWidget(LayoutProvider* layoutProvider, Edita
     mainLayout->addWidget(iconThemeBox, row++, 0, 1, 2);
     mainLayout->addWidget(m_layoutAnimation, row, 0);
     mainLayout->addWidget(toolButtonGroup, row++, 1);
-    mainLayout->addWidget(nowPlayingGroup, row++, 0, 1, 2);
     mainLayout->setColumnStretch(0, 1);
     mainLayout->setColumnStretch(1, 1);
     mainLayout->setRowStretch(mainLayout->rowCount(), 1);
@@ -392,9 +376,6 @@ void GuiGeneralPageWidget::load()
     const auto buttonOptions = m_settings->value<ToolButtonStyle>();
     m_buttonRaise->setChecked(buttonOptions & Raise);
     m_buttonStretch->setChecked(buttonOptions & Stretch);
-
-    const int accentBiasIndex = m_accentBias->findData(m_settings->value<NowPlayingAccentBias>());
-    m_accentBias->setCurrentIndex(accentBiasIndex >= 0 ? accentBiasIndex : 0);
 }
 
 void GuiGeneralPageWidget::apply()
@@ -451,8 +432,6 @@ void GuiGeneralPageWidget::apply()
     buttonOptions.setFlag(Stretch, m_buttonStretch->isChecked());
 
     m_settings->set<ToolButtonStyle>(static_cast<int>(buttonOptions));
-
-    m_settings->set<NowPlayingAccentBias>(m_accentBias->currentData().toInt());
 }
 
 void GuiGeneralPageWidget::reset()
@@ -474,7 +453,6 @@ void GuiGeneralPageWidget::reset()
     m_settings->reset<EditableLayoutMargin>();
     m_settings->reset<SplitterHandleSize>();
     m_settings->reset<ToolButtonStyle>();
-    m_settings->reset<NowPlayingAccentBias>();
 }
 
 void GuiGeneralPageWidget::showQuickSetup()

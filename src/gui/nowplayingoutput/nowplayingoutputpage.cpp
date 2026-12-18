@@ -33,6 +33,7 @@
 #include <utils/settings/settingsmanager.h>
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFileDialog>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -76,6 +77,7 @@ private:
     ScriptParser m_scriptParser;
 
     QCheckBox* m_enabled;
+    QComboBox* m_accentBias;
     ScriptTextEdit* m_script;
     QPlainTextEdit* m_preview;
     QCheckBox* m_updateOnTrackChange;
@@ -97,6 +99,7 @@ NowPlayingOutputPageWidget::NowPlayingOutputPageWidget(Application* core)
     , m_playerController{core->playerController()}
     , m_scriptContext{core->scriptContextService()}
     , m_enabled{new QCheckBox(tr("Enabled"), this)}
+    , m_accentBias{new QComboBox(this)}
     , m_script{new ScriptTextEdit(this)}
     , m_preview{new QPlainTextEdit(this)}
     , m_updateOnTrackChange{new QCheckBox(tr("Track changes"), this)}
@@ -117,6 +120,19 @@ NowPlayingOutputPageWidget::NowPlayingOutputPageWidget(Application* core)
 
     int row{0};
     generalLayout->addWidget(m_enabled, row++, 0);
+
+    // The full screen page tints itself from the artwork, and how that colour is chosen belongs with the now
+    // playing settings rather than with the window chrome.
+    auto* appearanceGroup  = new QGroupBox(tr("Full screen page"), this);
+    auto* appearanceLayout = new QGridLayout(appearanceGroup);
+
+    m_accentBias->addItem(tr("Vivid colour"), static_cast<int>(Settings::Gui::Internal::AccentBias::Vivid));
+    m_accentBias->addItem(tr("Covered area"), static_cast<int>(Settings::Gui::Internal::AccentBias::Area));
+    m_accentBias->setToolTip(tr("How the record and the backdrop take their colour from the artwork."));
+
+    appearanceLayout->addWidget(new QLabel(tr("Colour from artwork") + ":"_L1, appearanceGroup), 0, 0);
+    appearanceLayout->addWidget(m_accentBias, 0, 1);
+    appearanceLayout->setColumnStretch(2, 1);
 
     auto* scriptGroup  = new QGroupBox(tr("Format"), this);
     auto* scriptLayout = new QGridLayout(scriptGroup);
@@ -179,6 +195,7 @@ NowPlayingOutputPageWidget::NowPlayingOutputPageWidget(Application* core)
 
     row = 0;
     layout->addWidget(generalGroup, row++, 0);
+    layout->addWidget(appearanceGroup, row++, 0);
     layout->setRowStretch(row, 1);
     layout->addWidget(scriptGroup, row++, 0);
     layout->addWidget(eventsGroup, row++, 0);
@@ -213,6 +230,9 @@ void NowPlayingOutputPageWidget::load()
     setOutputOptions(NowPlayingOutputService::OutputOptions::fromInt(m_settings->value<NowPlayingOutputOptions>()));
     m_appendLineLimit->setValue(m_settings->value<NowPlayingOutputAppendLineLimit>());
 
+    const int accentBiasIndex = m_accentBias->findData(m_settings->value<NowPlayingAccentBias>());
+    m_accentBias->setCurrentIndex(accentBiasIndex >= 0 ? accentBiasIndex : 0);
+
     updateWidgetState();
     updatePreview();
 }
@@ -228,6 +248,7 @@ void NowPlayingOutputPageWidget::apply()
     m_settings->set<NowPlayingOutputFilePath>(m_outputFilePath->text());
     m_settings->set<NowPlayingOutputOptions>(static_cast<int>(outputOptions().toInt()));
     m_settings->set<NowPlayingOutputAppendLineLimit>(m_appendLineLimit->value());
+    m_settings->set<NowPlayingAccentBias>(m_accentBias->currentData().toInt());
 }
 
 void NowPlayingOutputPageWidget::reset()
@@ -241,6 +262,7 @@ void NowPlayingOutputPageWidget::reset()
     m_settings->reset<NowPlayingOutputFilePath>();
     m_settings->reset<NowPlayingOutputOptions>();
     m_settings->reset<NowPlayingOutputAppendLineLimit>();
+    m_settings->reset<NowPlayingAccentBias>();
 }
 
 void NowPlayingOutputPageWidget::updateWidgetState()
