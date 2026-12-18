@@ -356,8 +356,10 @@ QIcon windowGlyphIcon(WindowGlyph glyph, const QColor& colour)
 } // namespace
 
 namespace {
-// 60 fps: at 32 ms the disc visibly steps as it turns on a high refresh screen.
-constexpr int SpinTickMs = 16;
+// 30 fps: the pressing turns once every eight seconds, so a frame is only ~1.5 degrees apart and the
+// motion still reads as continuous. Halving the tick rate halves the raster work of the page, which is
+// the bulk of what the window costs while a track plays.
+constexpr int SpinTickMs = 33;
 
 /*!
  * Geometry of the deck, the platter and the tonearm, shared by the cached body render and the
@@ -483,6 +485,15 @@ QBrush glassGrain()
 
     return QBrush{grain};
 }
+
+/*!
+ * Margin painted around the label overlay: wide enough for the rim shadow and for the stroke of a pale
+ * pressing, so neither is clipped by the cached pixmap.
+ */
+qreal labelOverlayPad(qreal side)
+{
+    return std::max(6.0, side * 0.014);
+}
 } // namespace
 
 Turntable::Turntable(QWidget* parent)
@@ -503,7 +514,9 @@ Turntable::Turntable(QWidget* parent)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_spinTimer->setInterval(SpinTickMs);
-    m_spinTimer->setTimerType(Qt::PreciseTimer);
+    // A frame of rotation is 33 ms apart, so the coarse timer is accurate enough. A precise timer would
+    // raise the system timer resolution to 1 ms while the page is open and cost power for nothing.
+    m_spinTimer->setTimerType(Qt::CoarseTimer);
     QObject::connect(m_spinTimer, &QTimer::timeout, this, [this] { advanceSpin(); });
 
     m_armAnimation->setDuration(420);
@@ -558,14 +571,22 @@ void Turntable::setPlaying(bool playing)
 
 void Turntable::advanceSpin()
 {
+    // A minimized, locked or fully covered page is still ticked by the timer, and every tick would
+    // rasterize a disc nobody can see. Stopping here is enough: coming back on screen delivers a paint,
+    // which starts the timer again.
+    if(const QWindow* page = window()->windowHandle(); page != nullptr && !page->isExposed()) {
+        m_spinTimer->stop();
+        return;
+    }
+
     // Roughly one revolution in eight seconds, ramping up on play and coasting down on pause.
     constexpr qreal Cruise = 360.0 / (8000.0 / SpinTickMs);
 
     if(m_playing) {
-        m_spinVelocity = std::min(Cruise, m_spinVelocity + 0.16);
+        m_spinVelocity = std::min(Cruise, m_spinVelocity + 0.08);
     }
     else {
-        m_spinVelocity -= 0.14;
+        m_spinVelocity -= 0.07;
         if(m_spinVelocity <= 0.0) {
             m_spinVelocity = 0.0;
             m_spinTimer->stop();
@@ -934,7 +955,9 @@ void Turntable::buildRecordCache()
     const qreal pad = std::max(6.0, side * 0.014);
     const QSizeF areaSize{2.0 * (discR + pad), 2.0 * (discR + pad)};
 
-    const qreal dpr = devicePixelRatioF();
+    // Above 150% scaling the pressing is rendered at a capped density: it is a slow turning dark disc,
+    // so the extra pixels are invisible while every rotation frame pays for sampling them.
+    const qreal dpr = std::min(devicePixelRatioF(), 1.5);
     m_recordCache   = QPixmap{(areaSize * dpr).toSize()};
     m_recordCache.setDevicePixelRatio(dpr);
     m_recordCache.fill(Qt::transparent);
@@ -1108,6 +1131,126 @@ void Turntable::buildRecordCache()
     painter.drawArc(discRect.adjusted(1.4, 1.4, -1.4, -1.4), 250 * 16, 60 * 16);
 }
 
+void Turntable::buildSheenCache()
+{
+    const TurntableGeometry geometry = turntableGeometry(QRectF{rect()});
+    const qreal discR                = geometry.discRadius;
+    const bool light                 = pageColours().lightPage();
+    const qreal dpr                  = devicePixelRatioF();
+
+    m_sheenSide   = geometry.plateSide;
+    m_sheenAccent = m_accent;
+    m_sheenLight  = light;
+
+    const qreal span = discR * 2.0;
+    m_sheenCache     = QPixmap{(QSizeF{span, span} * dpr).toSize()};
+    m_sheenCache.setDevicePixelRatio(dpr);
+    m_sheenCache.fill(Qt::transparent);
+
+    QPainter painter{&m_sheenCache};
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(discR, discR);
+
+    const QColor sheenTint = light ? QColor{255, 255, 255} : m_accent.lighter(158);
+    QLinearGradient sheen{QPointF{-discR * 0.74, -discR * 0.80}, QPointF{discR * 0.70, discR * 0.64}};
+    sheen.setColorAt(0.00, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
+    sheen.setColorAt(0.20, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 62 : 20});
+    sheen.setColorAt(0.36, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 16 : 6});
+    sheen.setColorAt(0.54, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 54 : 16});
+    sheen.setColorAt(0.74, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
+    sheen.setColorAt(1.00, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
+
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(sheen);
+    painter.drawEllipse(QPointF{0.0, 0.0}, discR, discR);
+}
+
+void Turntable::buildLabelCaches()
+{
+    const TurntableGeometry geometry = turntableGeometry(QRectF{rect()});
+    const qreal side                 = geometry.plateSide;
+    const qreal labelDia             = geometry.labelDia;
+    const bool light                 = pageColours().lightPage();
+    const qreal dpr                  = devicePixelRatioF();
+
+    m_labelSide   = side;
+    m_labelAccent = m_accent;
+    m_labelLight  = light;
+    m_labelCoverKey = m_cover.isNull() ? -1 : m_cover.cacheKey();
+
+    // The artwork is cropped and scaled once. Rotating a ready label is a translate, where rotating a
+    // full-size cover meant resampling the whole painting on every frame.
+    m_labelArtCache = QPixmap{};
+    if(!m_cover.isNull()) {
+        const QImage source = m_cover.toImage();
+        const int cropSide  = std::min(source.width(), source.height());
+        const QImage square
+            = source.copy((source.width() - cropSide) / 2, (source.height() - cropSide) / 2, cropSide, cropSide);
+
+        const int pixelSide = std::max(1, qRound(labelDia * dpr));
+        QImage art          = square.scaled(pixelSide, pixelSide, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+
+        if(art.format() != QImage::Format_ARGB32_Premultiplied) {
+            art = art.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        }
+
+        // The circular edge is baked into the artwork, so the rotation frame only has to translate a
+        // ready bitmap instead of clipping it to a painter path. The surplus is cleared outside the
+        // circle rather than blended inside it: a destination-in fill would only touch the pixels the
+        // ellipse covers, leaving the corners of the square picture standing.
+        QPainterPath disc;
+        disc.addEllipse(QRectF{0.0, 0.0, static_cast<qreal>(pixelSide), static_cast<qreal>(pixelSide)});
+
+        QPainterPath outer;
+        outer.addRect(QRectF{0.0, 0.0, static_cast<qreal>(pixelSide), static_cast<qreal>(pixelSide)});
+
+        QPainter maskPainter{&art};
+        maskPainter.setRenderHint(QPainter::Antialiasing);
+        maskPainter.setClipPath(outer.subtracted(disc));
+        maskPainter.setCompositionMode(QPainter::CompositionMode_Clear);
+        maskPainter.fillRect(art.rect(), Qt::transparent);
+
+        m_labelArtCache = QPixmap::fromImage(art);
+        m_labelArtCache.setDevicePixelRatio(dpr);
+    }
+
+    const qreal pad = labelOverlayPad(side);
+    const qreal box = labelDia + (pad * 2.0);
+
+    m_labelOverlayCache = QPixmap{(QSizeF{box, box} * dpr).toSize()};
+    m_labelOverlayCache.setDevicePixelRatio(dpr);
+    m_labelOverlayCache.fill(Qt::transparent);
+
+    QPainter painter{&m_labelOverlayCache};
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(box / 2.0, box / 2.0);
+
+    QPainterPath labelPath;
+    labelPath.addEllipse(QPointF{0.0, 0.0}, labelDia / 2.0, labelDia / 2.0);
+
+    painter.setBrush(Qt::NoBrush);
+    const QColor labelRim = m_accent.lighter(150);
+    painter.setPen(QPen{QColor{labelRim.red(), labelRim.green(), labelRim.blue(), 110}, 0.9});
+    painter.drawPath(labelPath);
+
+    // Shadow at the label rim, so the artwork sits under the vinyl rather than on top of it.
+    QRadialGradient labelShadow{QPointF{0.0, 0.0}, labelDia / 2.0};
+    labelShadow.setColorAt(0.86, QColor{0, 0, 0, 0});
+    labelShadow.setColorAt(1.00, QColor{0, 0, 0, 56});
+    painter.setBrush(labelShadow);
+    painter.setPen(Qt::NoPen);
+    painter.drawPath(labelPath);
+
+    // On a white pressing the label needs a printed edge of its own: a deep ring in the artwork's colour
+    // separates the cover from the pale vinyl, where a black vinyl carries that edge by contrast alone.
+    if(light) {
+        const QColor ringTone = pastelWash(m_accent, 0.60, 0.360);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen{ringTone, std::max(1.6, side * 0.0100)});
+        painter.drawPath(labelPath);
+    }
+}
+
 void Turntable::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event)
@@ -1115,6 +1258,11 @@ void Turntable::paintEvent(QPaintEvent* event)
     const QRectF area{rect()};
     if(std::min(area.width(), area.height()) < 90.0) {
         return;
+    }
+
+    // Anything painted here is on screen, so a spin that was stopped by an exposure change is resumed.
+    if(m_playing && !m_spinTimer->isActive()) {
+        m_spinTimer->start();
     }
 
     if(m_plateCache.isNull() || m_plateCache.deviceIndependentSize() != area.size()) {
@@ -1149,30 +1297,19 @@ void Turntable::paintEvent(QPaintEvent* event)
     // reflections belong to the room, not to the record: keeping them still while the pressing turns
     // underneath is what makes the turning read as a solid object rather than a decal. A white pressing
     // takes white light, so under a light page the sweep is the room itself and not the artwork tint.
-    {
-        const qreal discR   = geometry.discRadius;
-        const QColor accent = m_accent;
-        const bool light    = pageColours().lightPage();
-        QPainterPath discClip;
-        discClip.addEllipse(center, discR, discR);
-
-        painter.save();
-        painter.setClipPath(discClip);
-
-        const QColor sheenTint = light ? QColor{255, 255, 255} : accent.lighter(158);
-        QLinearGradient sheen{QPointF{center.x() - (discR * 0.74), center.y() - (discR * 0.80)},
-                              QPointF{center.x() + (discR * 0.70), center.y() + (discR * 0.64)}};
-        sheen.setColorAt(0.00, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
-        sheen.setColorAt(0.20, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 62 : 20});
-        sheen.setColorAt(0.36, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 16 : 6});
-        sheen.setColorAt(0.54, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), light ? 54 : 16});
-        sheen.setColorAt(0.74, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
-        sheen.setColorAt(1.00, QColor{sheenTint.red(), sheenTint.green(), sheenTint.blue(), 0});
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(sheen);
-        painter.drawEllipse(center, discR, discR);
-        painter.restore();
+    //
+    // The sweep depends on the deck and the artwork tone only, never on the angle, so it is painted once
+    // and blitted per frame. Rebuilding four gradient stops on every rotation frame was a real share of
+    // the page's cost on a raster window.
+    if(m_sheenCache.isNull() || !qFuzzyCompare(m_sheenSide, side) || m_sheenAccent != m_accent
+        || m_sheenLight != lightPage) {
+        buildSheenCache();
     }
+
+    // The sweep is a ready bitmap with its own antialiased circular edge, so it is blitted straight over
+    // the pressing. Clipping it with a painter path instead made the raster engine build an alpha mask
+    // for the whole disc on every rotation frame.
+    painter.drawPixmap(QPointF{center.x() - geometry.discRadius, center.y() - geometry.discRadius}, m_sheenCache);
 
     // ---- Label: artwork printed on the pressing, so it turns with the record ----------------
     const QRectF labelRect{center.x() - (geometry.labelDia / 2.0), center.y() - (geometry.labelDia / 2.0),
@@ -1212,41 +1349,35 @@ void Turntable::paintEvent(QPaintEvent* event)
         }
     }
     else {
-        const QSize coverSize = m_cover.size();
-        const int cropSide    = std::min(coverSize.width(), coverSize.height());
-        const QRectF sourceRect{(coverSize.width() - cropSide) / 2.0, (coverSize.height() - cropSide) / 2.0,
-                                static_cast<double>(cropSide), static_cast<double>(cropSide)};
+        if(m_labelArtCache.isNull() || !qFuzzyCompare(m_labelSide, side) || m_labelCoverKey != m_cover.cacheKey()) {
+            buildLabelCaches();
+        }
 
+        // The cached artwork carries a circular alpha edge of its own, so rotation needs no clip path.
+        // The target rectangle is handed over explicitly: the point overload of drawPixmap sizes the
+        // picture from the pixmap's own pixel count on this platform, which drew the label at twice its
+        // diameter and pushed the square picture out over the rim ring.
         painter.save();
-        painter.setClipPath(labelPath);
         painter.translate(center);
         painter.rotate(m_angle);
-        painter.drawPixmap(
-            QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia, geometry.labelDia}, m_cover,
-            sourceRect);
+        painter.drawPixmap(QRectF{-geometry.labelDia / 2.0, -geometry.labelDia / 2.0, geometry.labelDia,
+                                 geometry.labelDia},
+                           m_labelArtCache,
+                           QRectF{0.0, 0.0, static_cast<qreal>(m_labelArtCache.width()),
+                                  static_cast<qreal>(m_labelArtCache.height())});
         painter.restore();
     }
 
-    painter.setBrush(Qt::NoBrush);
-    const QColor labelRim = m_accent.lighter(150);
-    painter.setPen(QPen{QColor{labelRim.red(), labelRim.green(), labelRim.blue(), 110}, 0.9});
-    painter.drawPath(labelPath);
+    // Rim, rim shadow and the printed edge a pale pressing needs never move, so they are painted once
+    // into a single overlay instead of three filled paths on every rotation frame.
+    if(m_labelOverlayCache.isNull() || !qFuzzyCompare(m_labelSide, side) || m_labelAccent != m_accent
+        || m_labelLight != lightPage) {
+        buildLabelCaches();
+    }
 
-    // Shadow at the label rim, so the artwork sits under the vinyl rather than on top of it.
-    QRadialGradient labelShadow{center, geometry.labelDia / 2.0};
-    labelShadow.setColorAt(0.86, QColor{0, 0, 0, 0});
-    labelShadow.setColorAt(1.00, QColor{0, 0, 0, 56});
-    painter.setBrush(labelShadow);
-    painter.setPen(Qt::NoPen);
-    painter.drawPath(labelPath);
-
-    // On a white pressing the label needs a printed edge of its own: a deep ring in the artwork's colour
-    // separates the cover from the pale vinyl, where a black vinyl carries that edge by contrast alone.
-    if(lightPage) {
-        const QColor ringTone = pastelWash(m_accent, 0.60, 0.360);
-        painter.setBrush(Qt::NoBrush);
-        painter.setPen(QPen{ringTone, std::max(1.6, side * 0.0100)});
-        painter.drawPath(labelPath);
+    {
+        const qreal pad = labelOverlayPad(side);
+        painter.drawPixmap(QPointF{labelRect.left() - pad, labelRect.top() - pad}, m_labelOverlayCache);
     }
 
     // ---- Tonearm: a minimal carbon beam on a low bearing ------------------------------------
@@ -1440,6 +1571,10 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     setWindowTitle(QStringLiteral("正在播放"));
     setMinimumSize(680, 460);
     setFocusPolicy(Qt::StrongFocus);
+
+    // The page paints its whole surface itself, so the window can skip the background erase that would
+    // otherwise fill every pixel before each repaint.
+    setAttribute(Qt::WA_OpaquePaintEvent, true);
 
     buildUi();
     buildTrackListPanel();
@@ -3129,6 +3264,11 @@ void FullScreenNowPlaying::paintEvent(QPaintEvent* event)
 
     const auto colours = pageColours();
     const bool light   = colours.lightPage();
+
+    // The window is opaque and its background is no longer erased for us, so the base tone is laid down
+    // first. It stays hidden under the backdrop whenever one exists, and any partly transparent shade
+    // above it then blends against the page rather than against stale pixels.
+    painter.fillRect(rect(), colours.window);
 
     const QColor artworkTone = (m_turntable != nullptr) ? m_turntable->accent() : colours.accent;
 

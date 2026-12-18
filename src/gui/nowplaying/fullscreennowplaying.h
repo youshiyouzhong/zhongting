@@ -88,13 +88,29 @@ private:
     void refreshAccent();
     void buildPlateCache();
     void buildRecordCache();
+    void buildSheenCache();
+    void buildLabelCaches();
     void advanceSpin();
 
     QPixmap m_cover;
     QPixmap m_plateCache;
     QPixmap m_recordCache;
+    /*! The fixed light on the disc: it belongs to the room, not the pressing, so it is painted once
+     *  instead of being rebuilt for every rotation frame. */
+    QPixmap m_sheenCache;
+    /*! The label artwork, pre-scaled to the label size so rotation never scales a full cover. */
+    QPixmap m_labelArtCache;
+    /*! Label rim, rim shadow and the printed edge a pale pressing needs, all fixed in place. */
+    QPixmap m_labelOverlayCache;
     QColor m_accent;
     qreal m_recordSide;
+    qreal m_sheenSide{0.0};
+    QColor m_sheenAccent;
+    bool m_sheenLight{false};
+    qreal m_labelSide{0.0};
+    QColor m_labelAccent;
+    bool m_labelLight{false};
+    qint64 m_labelCoverKey{-1};
 
     QTimer* m_spinTimer;
     QVariantAnimation* m_armAnimation;

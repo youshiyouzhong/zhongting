@@ -161,9 +161,21 @@ void LyricScroller::setPosition(uint64_t ms)
     const bool changed = index != m_current;
     setCurrentIndex(index, true);
 
-    // Word timings advance between lines, so the active line repaints on its own as well.
-    if(changed || !m_lines.at(m_current).words.isEmpty()) {
+    // Word timings advance between lines, so the active line repaints on its own as well. A line change
+    // restyles two rows and usually starts a scroll, which is when the whole surface is redrawn. Between
+    // changes only the sung row is dirtied: repainting everything for every player tick laid out and
+    // shaded every visible lyric, which was the most expensive thing this widget did.
+    if(changed) {
         update();
+    }
+    else if(!m_lines.at(m_current).words.isEmpty() && (m_current < m_rowTops.size())) {
+        const qreal centre = static_cast<qreal>(height()) / 2.0;
+        const qreal top    = m_rowTops.at(m_current) - m_offset + centre;
+        const QRect dirty{0, qRound(top) - 6, width(), qRound(m_rowHeights.at(m_current)) + 12};
+
+        if(!dirty.isEmpty()) {
+            update(dirty.intersected(rect()));
+        }
     }
 }
 
