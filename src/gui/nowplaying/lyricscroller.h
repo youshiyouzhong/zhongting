@@ -71,7 +71,8 @@ private:
     [[nodiscard]] qreal lineCentre(int index) const;
     [[nodiscard]] int indexAt(int y) const;
     [[nodiscard]] QFont fontForLine(int index) const;
-    [[nodiscard]] qreal wrappedHeight(const LyricLine& line, const QFont& font, int width, qreal translationScale) const;
+    [[nodiscard]] qreal wrappedHeight(const LyricLine& line, const QFont& font, int width,
+                                      qreal translationScale) const;
     void setCurrentIndex(int index, bool animate);
 
     QVector<LyricLine> m_lines;

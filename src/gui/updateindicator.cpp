@@ -31,7 +31,7 @@ using namespace Qt::StringLiterals;
 
 namespace {
 constexpr int IndicatorSize = 22;
-constexpr int CircleRadius = 9;
+constexpr int CircleRadius  = 9;
 
 QColor accentColour(const QWidget* widget)
 {
@@ -44,10 +44,10 @@ void drawArrow(QPainter& painter, const QRectF& rect, const QColor& colour)
     painter.setPen(QPen{colour, 1.6});
     painter.setBrush(Qt::NoBrush);
 
-    const QPointF centre = rect.center();
-    const qreal top        = centre.y() - 4.5;
-    const qreal bottom     = centre.y() + 2.0;
-    const qreal halfWidth  = 3.2;
+    const QPointF centre  = rect.center();
+    const qreal top       = centre.y() - 4.5;
+    const qreal bottom    = centre.y() + 2.0;
+    const qreal halfWidth = 3.2;
 
     painter.drawLine(QPointF{centre.x(), top}, QPointF{centre.x(), bottom});
 
@@ -110,8 +110,7 @@ void UpdateIndicator::updateTooltip()
 {
     switch(m_state) {
         case State::Downloading:
-            setToolTip(m_percent >= 0 ? tr("正在下载新版本 %1%").arg(m_percent)
-                                      : tr("正在下载新版本…"));
+            setToolTip(m_percent >= 0 ? tr("正在下载新版本 %1%").arg(m_percent) : tr("正在下载新版本…"));
             break;
         case State::Ready:
             setToolTip(tr("新版本 %1 已下载完成，点击安装").arg(m_version));

@@ -91,9 +91,9 @@ QStringList lyricFileCandidates(const Track& track)
     QStringList names;
     const QFileInfo info{track.filepath()};
 
-    const QString base = info.completeBaseName();
+    const QString base   = info.completeBaseName();
     const QString artist = track.artist();
-    const QString title = track.title();
+    const QString title  = track.title();
 
     if(!base.isEmpty()) {
         names << base;
@@ -172,8 +172,7 @@ QString readLocalLyrics(const Track& track)
 /*! Pulls "<mm:ss.xx>" style word markers out of a line and returns them with their text. */
 QVector<LyricWord> extractInlineWords(QString& text, uint64_t lineTime)
 {
-    static const QRegularExpression wordRe{
-        QStringLiteral("<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>")};
+    static const QRegularExpression wordRe{QStringLiteral("<(\\d{1,3}):(\\d{1,2})(?:[.:](\\d{1,3}))?>")};
 
     QVector<LyricWord> words;
     auto matches = wordRe.globalMatch(text);
@@ -216,8 +215,7 @@ QVector<LyricWord> extractInlineWords(QString& text, uint64_t lineTime)
 /*! Parses QRC/KRC style segments: "[start,duration]" then "word(offset,dur)" or "word<offset,dur>". */
 bool extractSegmentWords(QString& body, uint64_t lineStart, QVector<LyricWord>& words)
 {
-    static const QRegularExpression segmentRe{
-        QStringLiteral("([^<(]*)(?:[<(](\\d{1,9}),(\\d{1,9})[>)])")};
+    static const QRegularExpression segmentRe{QStringLiteral("([^<(]*)(?:[<(](\\d{1,9}),(\\d{1,9})[>)])")};
 
     auto matches = segmentRe.globalMatch(body);
     if(!matches.hasNext()) {
@@ -323,8 +321,8 @@ QVector<LyricLine> parseLyrics(const QString& content)
             }
 
             LyricLine parsed;
-            parsed.time = start;
-            parsed.text = body;
+            parsed.time  = start;
+            parsed.text  = body;
             parsed.words = words;
             lines.push_back(parsed);
             continue;
@@ -352,7 +350,7 @@ QVector<LyricLine> parseLyrics(const QString& content)
         }
 
         const uint64_t firstStamp = *std::min_element(stamps.begin(), stamps.end());
-        QVector<LyricWord> words = extractInlineWords(text, firstStamp);
+        QVector<LyricWord> words  = extractInlineWords(text, firstStamp);
 
         if(text.isEmpty()) {
             continue;

@@ -43,8 +43,8 @@ constexpr int ScrollDuration    = 420;
 constexpr int MinScrollDuration = 260;
 constexpr int MaxScrollDuration = 700;
 
-constexpr int ActiveFontPx     = 24;
-constexpr int InactiveFontPx   = 16;
+constexpr int ActiveFontPx           = 24;
+constexpr int InactiveFontPx         = 16;
 constexpr qreal TranslationReduction = 0.84;
 } // namespace
 
@@ -129,11 +129,10 @@ void LyricScroller::setPosition(uint64_t ms)
 {
     m_rawPosition = ms;
 
-    const uint64_t effective
-        = (ms > static_cast<uint64_t>(std::max(0, m_manualOffset))
-               ? ms - static_cast<uint64_t>(std::max(0, m_manualOffset))
-               : 0U);
-    m_position = effective;
+    const uint64_t effective = (ms > static_cast<uint64_t>(std::max(0, m_manualOffset))
+                                    ? ms - static_cast<uint64_t>(std::max(0, m_manualOffset))
+                                    : 0U);
+    m_position               = effective;
 
     if(!m_synchronised || m_lines.empty()) {
         return;
@@ -243,11 +242,10 @@ void LyricScroller::rebuildLayout()
     const int maxWidth = width();
 
     for(int i{0}; i < m_lines.size(); ++i) {
-        const QFont font = fontForLine(i);
-        const qreal height
-            = std::max(wrappedHeight(m_lines.at(i), font, maxWidth, TranslationReduction),
-                       static_cast<qreal>(QFontMetrics{m_activeFont}.height()))
-            + static_cast<qreal>(LineGap);
+        const QFont font   = fontForLine(i);
+        const qreal height = std::max(wrappedHeight(m_lines.at(i), font, maxWidth, TranslationReduction),
+                                      static_cast<qreal>(QFontMetrics{m_activeFont}.height()))
+                           + static_cast<qreal>(LineGap);
 
         m_rowTops.push_back(top);
         m_rowHeights.push_back(height);
@@ -323,8 +321,7 @@ void LyricScroller::setCurrentIndex(int index, bool animate)
 
     const int distance = (previous >= 0) ? std::abs(m_current - previous) : 1;
     m_animation->stop();
-    m_animation->setDuration(
-        std::clamp(ScrollDuration + (distance - 1) * 45, MinScrollDuration, MaxScrollDuration));
+    m_animation->setDuration(std::clamp(ScrollDuration + (distance - 1) * 45, MinScrollDuration, MaxScrollDuration));
     m_animation->setStartValue(m_offset);
     m_animation->setEndValue(target);
     m_animation->start();
@@ -352,8 +349,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         painter.setFont(hintFont);
         painter.setPen(withAlpha(colours.text, 108));
         painter.drawText(rect().adjusted(HorizontalPadding, metrics.height() + 6, -HorizontalPadding, 0),
-                         Qt::AlignHCenter | Qt::AlignTop,
-                         QStringLiteral("可在「设置 → 插件 → 歌词」中配置歌词来源"));
+                         Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("可在「设置 → 插件 → 歌词」中配置歌词来源"));
         return;
     }
 
@@ -372,15 +368,14 @@ void LyricScroller::paintEvent(QPaintEvent* event)
 
         // Plain lyrics have no timings, so they are drawn as one wrapped block rather than scrolled.
         const QFontMetrics metrics{m_inactiveFont};
-        const QRect bounds
-            = metrics.boundingRect(QRect{HorizontalPadding, 0, maxWidth, 100000}, Qt::AlignHCenter | Qt::TextWordWrap,
-                                   text);
+        const QRect bounds = metrics.boundingRect(QRect{HorizontalPadding, 0, maxWidth, 100000},
+                                                  Qt::AlignHCenter | Qt::TextWordWrap, text);
 
         painter.setFont(m_inactiveFont);
         painter.setPen(withAlpha(colours.text, 190));
-        painter.drawText(QRect{HorizontalPadding, std::max(0, (height() - bounds.height()) / 2), maxWidth,
-                               bounds.height()},
-                         Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
+        painter.drawText(
+            QRect{HorizontalPadding, std::max(0, (height() - bounds.height()) / 2), maxWidth, bounds.height()},
+            Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap, text);
         return;
     }
 
@@ -399,7 +394,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             }
             else {
                 first = std::max(0, mid - 1);
-                high = mid - 1;
+                high  = mid - 1;
             }
         }
     }
@@ -415,8 +410,7 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         return accent;
     }();
 
-    const auto drawTranslation = [&](const LyricLine& line, const QFont& baseFont, int alpha, bool active,
-                                     qreal topY) {
+    const auto drawTranslation = [&](const LyricLine& line, const QFont& baseFont, int alpha, bool active, qreal topY) {
         if(line.translation.isEmpty()) {
             return;
         }
@@ -430,9 +424,9 @@ void LyricScroller::paintEvent(QPaintEvent* event)
 
         painter.setFont(translationFont);
         painter.setPen(withAlpha(colours.text, active ? 190 : std::max(90, alpha - 40)));
-        painter.drawText(QRectF{0.0, topY, static_cast<qreal>(width()),
-                                static_cast<qreal>(QFontMetrics{translationFont}.height())},
-                         Qt::AlignHCenter | Qt::AlignTop, translation);
+        painter.drawText(
+            QRectF{0.0, topY, static_cast<qreal>(width()), static_cast<qreal>(QFontMetrics{translationFont}.height())},
+            Qt::AlignHCenter | Qt::AlignTop, translation);
     };
 
     for(int i{first}; i < m_lines.size(); ++i) {
@@ -479,7 +473,8 @@ void LyricScroller::paintEvent(QPaintEvent* event)
             }
 
             const qreal textHeight = shaped.size().height();
-            const qreal y = rowTop + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
+            const qreal y
+                = rowTop + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
 
             painter.setFont(font);
             painter.setPen(withAlpha(colours.text, alpha));
@@ -507,14 +502,12 @@ void LyricScroller::paintEvent(QPaintEvent* event)
         }
         layout.endLayout();
 
-        qreal y = rowTop
-                + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
+        qreal y = rowTop + std::max(0.0, m_rowHeights.at(i) - LineGap - (textHeight + translationHeight)) / 2.0;
 
         const bool singleRow = textLines.size() == 1;
 
         for(QTextLine textLine : std::as_const(textLines)) {
-            const qreal lineX
-                = HorizontalPadding + (static_cast<qreal>(maxWidth) - textLine.naturalTextWidth()) / 2.0;
+            const qreal lineX = HorizontalPadding + (static_cast<qreal>(maxWidth) - textLine.naturalTextWidth()) / 2.0;
             textLine.setPosition(QPointF{lineX, y});
             y += textLine.height();
         }

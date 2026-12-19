@@ -47,9 +47,9 @@
 using namespace Qt::StringLiterals;
 
 namespace {
-constexpr auto ReleaseApi = "https://api.github.com/repos/youshiyouzhong/zhongting/releases/latest";
+constexpr auto ReleaseApi      = "https://api.github.com/repos/youshiyouzhong/zhongting/releases/latest";
 constexpr int RequestTimeoutMs = 20000;
-constexpr int MaxNotesLength = 1600;
+constexpr int MaxNotesLength   = 1600;
 
 QString sha256Of(const QString& path)
 {
@@ -93,8 +93,7 @@ UpdateChecker::UpdateChecker(SettingsManager* settings, QObject* parent)
     , m_network{new QNetworkAccessManager{this}}
     , m_interactive{false}
     , m_cancelled{false}
-{
-}
+{ }
 
 bool UpdateChecker::isSupported()
 {
@@ -142,8 +141,7 @@ void UpdateChecker::check(bool interactive)
 {
     if(!isSupported()) {
         if(interactive) {
-            QMessageBox::information(nullptr, tr("检查更新"),
-                                     tr("自动更新目前只支持 Windows 安装版。"));
+            QMessageBox::information(nullptr, tr("检查更新"), tr("自动更新目前只支持 Windows 安装版。"));
         }
         return;
     }
@@ -167,9 +165,8 @@ void UpdateChecker::requestLatestRelease(bool interactive)
     request.setTransferTimeout(RequestTimeoutMs);
 
     auto* reply = m_network->get(request);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, interactive]() {
-        handleLatestRelease(reply, interactive);
-    });
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, interactive]() { handleLatestRelease(reply, interactive); });
 }
 
 void UpdateChecker::handleLatestRelease(QNetworkReply* reply, bool interactive)
@@ -199,13 +196,12 @@ void UpdateChecker::handleLatestRelease(QNetworkReply* reply, bool interactive)
 
     if(tag.isEmpty() || !isNewer(tag)) {
         if(interactive) {
-            QMessageBox::information(nullptr, tr("检查更新"),
-                                     tr("当前已是最新版本（%1）。").arg(currentVersion()));
+            QMessageBox::information(nullptr, tr("检查更新"), tr("当前已是最新版本（%1）。").arg(currentVersion()));
         }
         return;
     }
 
-    const QString arch        = QSysInfo::currentCpuArchitecture();
+    const QString arch         = QSysInfo::currentCpuArchitecture();
     const QString wantedSuffix = arch == u"arm64"_s ? u"windows-arm64.exe"_s : u"windows-x64.exe"_s;
 
     QString assetName;
@@ -236,9 +232,9 @@ void UpdateChecker::handleLatestRelease(QNetworkReply* reply, bool interactive)
         return;
     }
 
-    m_tag         = tag;
-    m_assetName   = assetName;
-    m_assetUrl    = assetUrl;
+    m_tag          = tag;
+    m_assetName    = assetName;
+    m_assetUrl     = assetUrl;
     m_checksumsUrl = checksumsUrl;
     m_checksum.clear();
     m_installerPath.clear();
@@ -371,13 +367,11 @@ void UpdateChecker::launchInstaller()
                                    "Start-Process -FilePath '%2'"_s)
                                .arg(quoted(installer), quoted(exePath));
 
-    const bool started = QProcess::startDetached(u"powershell.exe"_s,
-                                                 {u"-NoProfile"_s, u"-WindowStyle"_s, u"Hidden"_s,
-                                                  u"-Command"_s, script});
+    const bool started = QProcess::startDetached(
+        u"powershell.exe"_s, {u"-NoProfile"_s, u"-WindowStyle"_s, u"Hidden"_s, u"-Command"_s, script});
 
     if(!started) {
-        QMessageBox::warning(nullptr, tr("检查更新"),
-                             tr("无法启动安装程序，请手动运行：%1").arg(installer));
+        QMessageBox::warning(nullptr, tr("检查更新"), tr("无法启动安装程序，请手动运行：%1").arg(installer));
         return;
     }
 

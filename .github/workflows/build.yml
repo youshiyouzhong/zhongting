@@ -91,7 +91,7 @@ jobs:
       - linux
       - freebsd
       - windows
-      - macos
+      # - macos
       - flatpak
       - appimage
     steps:
@@ -142,12 +142,13 @@ jobs:
           path: ./artifacts
           merge-multiple: true
 
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: macos-*
-          path: ./artifacts
-          merge-multiple: true
+      # macOS builds are disabled for now, so there is nothing to download.
+      # - name: Download macOS artifacts
+      #   uses: actions/download-artifact@v8
+      #   with:
+      #     pattern: macos-*
+      #     path: ./artifacts
+      #     merge-multiple: true
 
       - name: Download Flatpak artifacts
         uses: actions/download-artifact@v8

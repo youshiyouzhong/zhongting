@@ -20,9 +20,9 @@
 #include "aboutdialog.h"
 
 #include <core/constants.h>
+#include <gui/iconloader.h>
 #include <gui/updatechecker.h>
 #include <utils/settings/settingsmanager.h>
-#include <gui/iconloader.h>
 #include <utils/utils.h>
 
 #include <QAbstractButton>
