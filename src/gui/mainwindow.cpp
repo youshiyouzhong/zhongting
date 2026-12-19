@@ -123,7 +123,16 @@ void MainWindow::open()
             showMaximized();
             break;
         case StartPrev:
-            restoreState(m_prevState);
+            // 上次退出时窗口可能是隐藏到托盘的（关闭按钮就是隐藏），这时仍然正常显示，
+            // 否则启动后什么都看不到，要再点一次图标才被唤醒。想启动即隐藏的用「启动时隐藏」。
+            if(m_prevState == Hidden) {
+                restoreWindowGeometry();
+                show();
+                m_state = Normal;
+            }
+            else {
+                restoreState(m_prevState);
+            }
             break;
         case StartHidden:
             m_state = Hidden;
@@ -202,7 +211,13 @@ void MainWindow::exit()
 
         saveWindowGeometry();
 
-        stateSettings.setValue(MainWindowPrevState, Utils::Enum::toString(currentState()));
+        // 只记有用的启动状态：退出时窗口若正好隐藏着（关闭按钮隐藏、播放页占用屏幕等），
+        // 记下它隐藏前的样子，下次启动才回得到同样的尺寸，而不是从一个隐形窗口开始。
+        WindowState savedState = currentState();
+        if(savedState == Hidden) {
+            savedState = (m_prevState == Hidden) ? Normal : m_prevState;
+        }
+        stateSettings.setValue(MainWindowPrevState, Utils::Enum::toString(savedState));
 
         m_settings->set<Settings::Core::Shutdown>(true);
     }
@@ -511,6 +526,12 @@ void MainWindow::restoreState(WindowState state)
 void MainWindow::hideToTray(bool hide)
 {
     if(hide) {
+        // 已经处于隐藏状态时不再记录，否则 m_prevState 会跟着变成隐藏，
+        // 退出时把「隐藏」当成上次的状态存下去，下次启动就看不见窗口。
+        if(isHidden()) {
+            return;
+        }
+
         m_isHiding  = true;
         m_prevState = std::exchange(m_state, Hidden);
         saveWindowGeometry();
