@@ -193,8 +193,9 @@ constexpr auto SelectionRubberBand   = "Interface/SelectionRubberBand";
 constexpr auto DefaultCoverFlowCacheSize = 32;
 
 /*!
- * How the now playing page picks the colour the artwork reads as. Vivid lets saturated colour outvote a
- * large calm field, Area lets every pixel vote by how much light it carries so a big backdrop wins.
+ * How the now playing page picks the colour the artwork reads as. Vivid gives the accent to the most
+ * saturated family that still covers a visible part of the sleeve, Area gives it to the family that fills
+ * the most of it, so a large calm backdrop beats a small intense patch.
  */
 enum class AccentBias : uint8_t
 {

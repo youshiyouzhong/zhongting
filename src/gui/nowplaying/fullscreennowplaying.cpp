@@ -107,7 +107,8 @@ constexpr int LyricOffsetStepMs = 50;
 // Long enough to read as the page folding back into the artwork, short enough not to feel slow
 constexpr int CollapseDurationMs = 320;
 
-// The chrome stays out of the way while the pointer rests, and comes back on any input.
+// The title strip stays out of the way while the pointer rests and comes back on any input. The transport
+// strip is exempt: it is the page's controls and never leaves the screen.
 constexpr int IdleHideMs   = 3200;
 constexpr int ChromeFadeMs = 260;
 
@@ -122,10 +123,24 @@ constexpr int TrackListButtonMargin = 38;
 constexpr int TransportButtonSize   = 48;
 constexpr int TransportSpacing      = 16;
 
+/*!
+ * Side of the square the artwork is resampled to before the accent is read. Small enough to stay cheap,
+ * large enough that a hundred-pixel logo still shows up as a family of its own.
+ */
+constexpr int AccentSampleSide = 96;
+/*! Hue families the accent is chosen from: one bin every fifteen degrees. */
+constexpr int AccentBinCount = 24;
+/*! Pixels darker than this carry no usable hue and are ignored. */
+constexpr float AccentMinValue = 0.10F;
+/*! Below this saturation a pixel is paper, smoke or shadow rather than a colour. */
+constexpr float AccentNeutralSaturation = 0.16F;
 /*! Skin tones still vote, but quietly: a face covers most portraits without being what the sleeve reads as. */
-constexpr double SkinVotePenalty = 0.35;
-/*! How far skin tones must beat the field behind them before they are taken as the sleeve's own colour. */
-constexpr double SkinTieMargin = 1.35;
+constexpr double SkinVividPenalty = 0.30;
+constexpr double SkinAreaPenalty  = 0.45;
+/*! A vivid family must cover this share of the coloured pixels before it may decide the accent. */
+constexpr double VividMinCoverage = 0.04;
+/*! On pale artwork, a coloured detail smaller than this share of the cover is not worth the accent. */
+constexpr double PaleChromaticShare = 0.06;
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -680,38 +695,40 @@ void Turntable::refreshAccent()
         return;
     }
 
-    const QImage sample = m_cover.toImage().scaled(64, 64, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const QImage sample
+        = m_cover.toImage().scaled(AccentSampleSide, AccentSampleSide, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    const bool areaBias = (m_accentBias == Settings::Gui::Internal::AccentBias::Area);
 
-    // The edge of the pressing is painted in the colour family the artwork reads as, so the artwork
-    // votes by area: colourful pixels vote for their hue family, near neutral pixels vote as a tint of
-    // their own. Averaging the whole cover instead mixes unrelated hues, and counting only saturated
-    // pixels lets a small sticker outvote a snow field.
-    constexpr int BinCount = 24;
-    std::array<double, BinCount> binWeight{};
-    std::array<double, BinCount> binRed{};
-    std::array<double, BinCount> binGreen{};
-    std::array<double, BinCount> binBlue{};
-    /*! How much of the cover each family covers, by light rather than by vividness. */
-    std::array<double, BinCount> binArea{};
-    double chromaticPixels{0.0};
+    // Each hue family keeps three separate tallies: how loud it is (vividity), how much of the cover it
+    // covers (area), and the colour it averages to. The two modes differ only in which tally decides the
+    // winner, so the same families are read two ways instead of by two unrelated code paths.
+    std::array<double, AccentBinCount> vividWeight{};
+    std::array<double, AccentBinCount> areaWeight{};
+    std::array<double, AccentBinCount> binRed{};
+    std::array<double, AccentBinCount> binGreen{};
+    std::array<double, AccentBinCount> binBlue{};
+    std::array<double, AccentBinCount> binColourWeight{};
 
     double neutralRed{0.0};
     double neutralGreen{0.0};
     double neutralBlue{0.0};
     double neutralWeight{0.0};
     double neutralPixels{0.0};
+    double chromaticPixels{0.0};
 
     for(int y{0}; y < sample.height(); ++y) {
         for(int x{0}; x < sample.width(); ++x) {
             const QColor pixel{sample.pixel(x, y)};
 
-            const float saturation = pixel.hsvSaturationF();
-            const float value      = pixel.valueF();
-            if(value < 0.12F) {
+            const float value = pixel.valueF();
+            if(value < AccentMinValue) {
                 continue;
             }
 
-            if(saturation < 0.18F) {
+            const float saturation = pixel.hsvSaturationF();
+            if(saturation < AccentNeutralSaturation) {
+                // Paper, studio backdrops and snow carry no hue worth voting for, but they still decide
+                // whether the artwork is pale enough to want a tint instead of a colour.
                 neutralRed += pixel.redF() * value;
                 neutralGreen += pixel.greenF() * value;
                 neutralBlue += pixel.blueF() * value;
@@ -725,31 +742,31 @@ void Turntable::refreshAccent()
             float hueValue{0.0F};
             pixel.getHsvF(&hue, &hueSaturation, &hueValue);
 
-            const int bin = std::clamp(static_cast<int>(hue * BinCount), 0, BinCount - 1);
-
-            // Vivid colour wins over a large area of dull colour, which is what the eye does too. Area
-            // mode instead lets every pixel vote by how much light it carries, so a big calm backdrop is
-            // not lost to a small intense patch.
-            const bool areaBias = (m_accentBias == Settings::Gui::Internal::AccentBias::Area);
-            const double weight = areaBias ? static_cast<double>(hueValue)
-                                           : static_cast<double>(hueSaturation * hueSaturation * hueValue);
+            const int bin = std::clamp(static_cast<int>(hue * AccentBinCount), 0, AccentBinCount - 1);
 
             // A face covers most of a portrait sleeve, but a face is not what the artwork reads as: a green
-            // field with someone standing on it must still come out green, so skin tones vote quietly.
-            const bool skin = (hue >= 0.011F) && (hue <= 0.125F) && (hueSaturation >= 0.10F) && (hueSaturation <= 0.55F)
+            // field with someone standing on it must still come out green. Skin therefore votes quietly in
+            // both modes instead of winning on size alone.
+            const bool skin = (hue >= 0.011F) && (hue <= 0.125F) && (hueSaturation >= 0.10F) && (hueSaturation <= 0.60F)
                            && (hueValue >= 0.40F);
-            const double vote = skin ? weight * SkinVotePenalty : weight;
 
-            binRed[bin] += pixel.redF() * vote;
-            binGreen[bin] += pixel.greenF() * vote;
-            binBlue[bin] += pixel.blueF() * vote;
-            binWeight[bin] += vote;
-            binArea[bin] += static_cast<double>(hueValue);
+            double vivid = static_cast<double>(hueSaturation * hueSaturation * hueValue);
+            double area  = 1.0;
+            if(skin) {
+                vivid *= SkinVividPenalty;
+                area = SkinAreaPenalty;
+            }
+
+            const double colourWeight = static_cast<double>(hueSaturation * hueValue);
+            vividWeight[bin] += vivid;
+            areaWeight[bin] += area;
+            binRed[bin] += pixel.redF() * colourWeight;
+            binGreen[bin] += pixel.greenF() * colourWeight;
+            binBlue[bin] += pixel.blueF() * colourWeight;
+            binColourWeight[bin] += colourWeight;
             chromaticPixels += 1.0;
         }
     }
-
-    QColor accent;
 
     if((chromaticPixels <= 0.0) && (neutralWeight <= 0.0)) {
         // Monochrome or placeholder artwork: a chrome rim suits the pressing better than an arbitrary hue.
@@ -757,81 +774,119 @@ void Turntable::refreshAccent()
         return;
     }
 
+    // Neighbouring families are blended so the accent is the artwork's own tone rather than the centre of
+    // whichever bin happened to win by a pixel.
+    const auto familyColour = [&](int dominant) {
+        double red{0.0};
+        double green{0.0};
+        double blue{0.0};
+        double weight{0.0};
+
+        for(int step{-1}; step <= 1; ++step) {
+            const int bin = ((dominant + step) + AccentBinCount) % AccentBinCount;
+            red += binRed[bin];
+            green += binGreen[bin];
+            blue += binBlue[bin];
+            weight += binColourWeight[bin];
+        }
+
+        if(weight <= 0.0) {
+            return QColor{206, 208, 218};
+        }
+
+        return QColor::fromRgbF(red / weight, green / weight, blue / weight);
+    };
+
+    const auto lapseFamily = [&](QColor& accent, bool vivid) {
+        float hue{0.0F};
+        float saturation{0.0F};
+        float value{0.0F};
+        accent.getHsvF(&hue, &saturation, &value);
+        if(vivid) {
+            accent.setHsvF(hue, std::clamp(saturation, 0.60F, 0.94F), std::clamp(value, 0.50F, 0.88F));
+        }
+        else {
+            accent.setHsvF(hue, std::clamp(saturation, 0.18F, 0.42F), std::clamp(value, 0.66F, 0.92F));
+        }
+    };
+
     if(chromaticPixels < (neutralPixels * 0.9)) {
-        // Pale artwork: the rim takes its gentle tint instead of the hue of whatever sits on it.
-        accent
+        // Pale artwork: Vivid still honours a small but genuinely coloured detail, Area reads the sleeve as
+        // the paper it is mostly made of. Without that split the two modes were indistinguishable here,
+        // which is exactly where most sleeves with a white border landed.
+        if(!areaBias) {
+            int vividFamily{-1};
+            double vividBest{0.0};
+            const double minArea = (chromaticPixels + neutralPixels) * PaleChromaticShare;
+
+            for(int bin{0}; bin < AccentBinCount; ++bin) {
+                if((areaWeight[bin] >= minArea) && (vividWeight[bin] > vividBest)) {
+                    vividFamily = bin;
+                    vividBest   = vividWeight[bin];
+                }
+            }
+
+            if(vividFamily >= 0) {
+                QColor accent = familyColour(vividFamily);
+                lapseFamily(accent, true);
+                m_accent = accent;
+                return;
+            }
+        }
+
+        QColor accent
             = QColor::fromRgbF(neutralRed / neutralWeight, neutralGreen / neutralWeight, neutralBlue / neutralWeight);
 
         float hue{0.0F};
         float saturation{0.0F};
         float value{0.0F};
         accent.getHsvF(&hue, &saturation, &value);
-        accent.setHsvF(hue, std::clamp(saturation, 0.08F, 0.26F), std::clamp(value, 0.74F, 0.94F));
+        accent.setHsvF(hue, std::clamp(saturation, 0.10F, 0.26F), std::clamp(value, 0.74F, 0.94F));
+        m_accent = accent;
+        return;
     }
-    else {
-        int dominant{0};
-        for(int bin{0}; bin < BinCount; ++bin) {
-            if(binWeight[bin] > binWeight[dominant]) {
+
+    int dominant{0};
+
+    if(areaBias) {
+        // Covered area: the family that fills the most of the cover wins, so a large calm backdrop is not
+        // lost to a small intense patch.
+        for(int bin{1}; bin < AccentBinCount; ++bin) {
+            if(areaWeight[bin] > areaWeight[dominant]) {
                 dominant = bin;
             }
         }
+    }
+    else {
+        // Vividity: the most saturated family wins, but only if it covers enough of the sleeve to be a
+        // colour the artwork actually reads as. Without the coverage floor a single bright pixel, a logo
+        // pip or a highlight could decide the whole page.
+        const double minCoverage = chromaticPixels * VividMinCoverage;
 
-        // A face covers most portraits without being what the sleeve reads as. When skin tones win by a
-        // hair over the field behind them the two are really tied, and the tie goes to the field, picked by
-        // how much of the cover it fills. A warm sleeve with nobody on it wins by far and keeps its tone.
-        const auto isSkinBin = [](int bin) {
-            return (bin >= 0) && (bin <= 2);
-        };
+        int vividFamily{-1};
+        double vividBest{0.0};
 
-        if(isSkinBin(dominant)) {
-            double fieldVivid{0.0};
-            for(int bin{3}; bin < BinCount; ++bin) {
-                fieldVivid = std::max(fieldVivid, binWeight[bin]);
-            }
-
-            if((fieldVivid > 0.0) && (binWeight[dominant] < (fieldVivid * SkinTieMargin))) {
-                int field{-1};
-                for(int bin{3}; bin < BinCount; ++bin) {
-                    if((field < 0) || (binArea[bin] > binArea[field])) {
-                        field = bin;
-                    }
-                }
-
-                if(field >= 0) {
-                    dominant = field;
-                }
+        for(int bin{0}; bin < AccentBinCount; ++bin) {
+            if((areaWeight[bin] >= minCoverage) && (vividWeight[bin] > vividBest)) {
+                vividFamily = bin;
+                vividBest   = vividWeight[bin];
             }
         }
 
-        // Blend the neighbouring bins of that family so the rim follows the artwork's own tone.
-        double red{0.0};
-        double green{0.0};
-        double blue{0.0};
-        double weight{0.0};
-
-        for(int bin{-1}; bin <= 1; ++bin) {
-            const int target = ((dominant + bin) + BinCount) % BinCount;
-            red += binRed[target];
-            green += binGreen[target];
-            blue += binBlue[target];
-            weight += binWeight[target];
+        if(vividFamily >= 0) {
+            dominant = vividFamily;
         }
-
-        if(weight <= 0.0) {
-            m_accent = QColor{206, 208, 218};
-            return;
+        else {
+            for(int bin{1}; bin < AccentBinCount; ++bin) {
+                if(vividWeight[bin] > vividWeight[dominant]) {
+                    dominant = bin;
+                }
+            }
         }
-
-        accent = QColor::fromRgbF(red / weight, green / weight, blue / weight);
-
-        // Keep the family intact and only nudge it enough to stay readable against the dark vinyl.
-        float hue{0.0F};
-        float saturation{0.0F};
-        float value{0.0F};
-        accent.getHsvF(&hue, &saturation, &value);
-        accent.setHsvF(hue, std::clamp(saturation, 0.34F, 0.80F), std::clamp(value, 0.52F, 0.92F));
     }
 
+    QColor accent = familyColour(dominant);
+    lapseFamily(accent, !areaBias);
     m_accent = accent;
 }
 
@@ -982,7 +1037,9 @@ void Turntable::buildPlateCache()
 
     // Edge of the pressing, painted in the colour family of the artwork: a soft halo, the ring
     // itself, and a thin lit line so the rim reads as part of the record rather than the platter.
-    const QColor bandTone = light ? pastelWash(accent, 0.55, 0.905) : accent;
+    // The rim takes a deeper rung of the artwork's ladder than the page or the drawer, so the disc
+    // stays a coloured object sitting on them instead of dissolving into the same tint.
+    const QColor bandTone = light ? accentShade(accent, 0.62, 0.860) : accentShade(accent, 0.72, 0.470);
     painter.setPen(
         QPen{QColor{bandTone.red(), bandTone.green(), bandTone.blue(), light ? 90 : 46}, std::max(6.0, side * 0.0130)});
     painter.drawEllipse(spindle, radius * 0.945, radius * 0.945);
@@ -1609,7 +1666,6 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_lyrics{nullptr}
     , m_topBar{nullptr}
     , m_topBarFade{nullptr}
-    , m_bottomBarFade{nullptr}
     , m_hoverTip{nullptr}
     , m_shortcutPanel{nullptr}
     , m_idleTimer{nullptr}
@@ -1967,10 +2023,6 @@ void FullScreenNowPlaying::buildUi()
     QObject::connect(m_trackListButton, &QToolButton::clicked, this, &FullScreenNowPlaying::toggleTrackList);
     m_trackListButton->raise();
 
-    m_bottomBarFade = new QGraphicsOpacityEffect{m_bottomBar};
-    m_bottomBarFade->setOpacity(1.0);
-    m_bottomBar->setGraphicsEffect(m_bottomBarFade);
-
     // Read-outs for the seek and volume sliders: a small floating label that follows the pointer.
     m_hoverTip = new QLabel{this};
     m_hoverTip->setObjectName(QStringLiteral("hoverTip"));
@@ -2140,13 +2192,12 @@ void FullScreenNowPlaying::applyPageTheme()
     const QString chipHover   = rgba(colours.text, 52);
     const QString chipPress   = rgba(colours.text, 74);
     const QString grooveFill  = rgba(colours.text, 48);
-    // The drawer sits on the artwork rather than on the theme: a pale wash of the cover tone on a light
-    // page, a deep tint of the same tone on a dark one, so it changes with the album like the page does.
-    const QColor artworkTone = (m_turntable != nullptr) ? m_turntable->accent() : colours.accent;
-    const QColor panelTone
-        = colours.lightPage() ? pastelWash(artworkTone, 0.24, 0.982) : pastelWash(artworkTone, 0.30, 0.215);
-    const QString panelFill    = rgba(panelTone, colours.lightPage() ? 244 : 232);
-    const QString panelLine    = rgba(colours.text, 34);
+    // The drawer stays on the theme surface one step above or below the page: the album colour belongs to
+    // the pressing, and letting the panel borrow it too is what made the window read as one flat wash.
+    const QColor artworkTone   = (m_turntable != nullptr) ? m_turntable->accent() : colours.accent;
+    const QColor panelTone     = colours.lightPage() ? colours.window.lighter(104) : colours.window.lighter(114);
+    const QString panelFill    = rgba(panelTone, colours.lightPage() ? 248 : 240);
+    const QString panelLine    = rgba(colours.text, 46);
     const QString scrollHandle = rgba(colours.text, 58);
     const QString scrollHover  = rgba(colours.text, 96);
 
@@ -2740,7 +2791,7 @@ void FullScreenNowPlaying::toggleMute()
 
 void FullScreenNowPlaying::setChromeVisible(bool visible)
 {
-    if(!m_topBar || !m_bottomBar || !m_topBarFade || !m_bottomBarFade) {
+    if(!m_topBar || !m_bottomBar || !m_topBarFade) {
         return;
     }
 
@@ -2753,13 +2804,13 @@ void FullScreenNowPlaying::setChromeVisible(bool visible)
 
     m_chromeVisible = visible;
 
-    // Disabling rather than hiding keeps the layout identical, so the artwork and the lyrics never jump
-    // when the strip fades; a disabled strip also stops swallowing clicks while it is invisible.
+    // Only the title strip fades away. The transport strip is the page's controls - play, seek, volume -
+    // and it stays on screen at all times: hiding it meant every pause or seek needed a mouse move first.
+    // Disabling rather than hiding keeps the layout identical, so the artwork and the lyrics never jump.
     m_topBar->setEnabled(visible);
-    m_bottomBar->setEnabled(visible);
 
     if(m_trackListButton) {
-        m_trackListButton->setVisible(visible && !m_trackListOpen);
+        m_trackListButton->setVisible(!m_trackListOpen);
     }
 
     if(!visible) {
@@ -2772,14 +2823,12 @@ void FullScreenNowPlaying::setChromeVisible(bool visible)
     const qreal from = visible ? 0.0 : 1.0;
     const qreal to   = visible ? 1.0 : 0.0;
 
-    for(QGraphicsOpacityEffect* effect : {m_topBarFade, m_bottomBarFade}) {
-        auto* fade = new QPropertyAnimation{effect, "opacity", this};
-        fade->setDuration(ChromeFadeMs);
-        fade->setStartValue(from);
-        fade->setEndValue(to);
-        fade->setEasingCurve(QEasingCurve::InOutQuad);
-        fade->start(QAbstractAnimation::DeleteWhenStopped);
-    }
+    auto* fade = new QPropertyAnimation{m_topBarFade, "opacity", this};
+    fade->setDuration(ChromeFadeMs);
+    fade->setStartValue(from);
+    fade->setEndValue(to);
+    fade->setEasingCurve(QEasingCurve::InOutQuad);
+    fade->start(QAbstractAnimation::DeleteWhenStopped);
 
     if(visible) {
         restartIdleTimer();
@@ -3356,14 +3405,18 @@ void FullScreenNowPlaying::paintEvent(QPaintEvent* event)
     const QColor artworkTone = (m_turntable != nullptr) ? m_turntable->accent() : colours.accent;
 
     if(light) {
-        // A light page is a clean pastel field taken from the cover rather than a blurry picture of it.
-        // The shade sits almost opaque over the backdrop, so only the faintest cloud survives and the
-        // surface reads as one flat colour that deepens slightly towards the transport strip.
+        // A light page is a clean neutral field rather than a blurry picture of the cover. The shade sits
+        // almost opaque over the backdrop, so only the faintest cloud survives and the surface reads as one
+        // flat tone that deepens slightly towards the transport strip.
+        //
+        // The page and the drawer deliberately stay on the theme's own surface: the pressing is the one
+        // object carrying the artwork's colour, and a neutral page is what makes that colour stand out
+        // instead of drowning the whole window in one family.
         const bool flat = !m_hasArtwork;
 
-        const QColor top    = pastelWash(artworkTone, flat ? 0.14 : 0.13, 0.988);
-        const QColor middle = pastelWash(artworkTone, 0.19, 0.974);
-        const QColor bottom = pastelWash(artworkTone, flat ? 0.29 : 0.27, 0.946);
+        const QColor top    = colours.window.lighter(102);
+        const QColor middle = colours.window;
+        const QColor bottom = colours.window.darker(104);
 
         if(!flat) {
             painter.drawPixmap(rect(), m_background);
@@ -3382,11 +3435,11 @@ void FullScreenNowPlaying::paintEvent(QPaintEvent* event)
         glow.setColorAt(1.0, QColor{255, 255, 255, 0});
         painter.fillRect(rect(), glow);
 
-        // A deeper floor under the transport strip, taken from the same cover tone, so the controls sit
-        // on the darkest part of the page instead of floating on a flat field.
+        // A deeper floor under the transport strip, so the controls sit on the darkest part of the page
+        // instead of floating on a flat field.
         QLinearGradient floor{0.0, static_cast<qreal>(height()) * 0.62, 0.0, static_cast<qreal>(height())};
         floor.setColorAt(0.0, withAlpha(bottom, 0));
-        floor.setColorAt(1.0, withAlpha(pastelWash(artworkTone, 0.34, 0.915), 78));
+        floor.setColorAt(1.0, withAlpha(colours.window.darker(112), 66));
         painter.fillRect(rect(), floor);
         return;
     }
@@ -3398,7 +3451,9 @@ void FullScreenNowPlaying::paintEvent(QPaintEvent* event)
         painter.drawPixmap(rect(), m_background);
     }
 
-    // A dark page keeps the deep shade it was designed in, with the backdrop still faintly readable.
+    // A dark page keeps the deep shade it was designed in, with the backdrop still faintly readable. The
+    // veil is the theme surface, not the artwork tone: the pressing is the only object that carries the
+    // album colour, and a neutral page is what lets that colour read at a glance.
     const QColor veil = colours.window;
 
     const int veilTop    = 152;
@@ -3467,7 +3522,8 @@ void FullScreenNowPlaying::showEvent(QShowEvent* event)
     layoutTrackListPanel();
     layoutTrackListButton();
 
-    // The page always opens with its chrome visible, then fades it once the pointer rests.
+    // The page always opens with its title strip visible, then fades it once the pointer rests. The
+    // transport strip is never touched.
     if(!m_chromeVisible) {
         setChromeVisible(true);
     }
@@ -3570,12 +3626,10 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
     if(inPage) {
         switch(event->type()) {
             case QEvent::MouseButtonPress:
-                // The press that wakes the page is spent on waking it, whatever it landed on. It also
-                // stops the page background starting a window move on that same click.
+                // A press still brings the title strip back, but it is not consumed any more: the strip
+                // below it is always live, so the click belongs to whatever the user aimed at.
                 if(!m_chromeVisible) {
                     setChromeVisible(true);
-                    restartIdleTimer();
-                    return true;
                 }
                 restartIdleTimer();
                 break;
@@ -3671,15 +3725,10 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
 
 void FullScreenNowPlaying::mousePressEvent(QMouseEvent* event)
 {
-    // When the chrome has faded the page is a picture, so the first press only brings the controls
-    // back. Without this the press both woke the page and started a window move, and a stray click
-    // could drag the window instead of feeling like "show me the controls again".
-    if(!m_chromeVisible) {
-        setChromeVisible(true);
-        restartIdleTimer();
-        event->accept();
-        return;
-    }
+    // The transport strip never leaves the screen, so a press is always meant for the page itself: no
+    // click is spent on waking the controls, and the artwork answers immediately even while the title
+    // strip is still faded out.
+    restartIdleTimer();
 
     if(event->button() == Qt::LeftButton && !isFullScreen()) {
         if(QWindow* handle = windowHandle()) {

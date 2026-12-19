@@ -42,6 +42,30 @@ inline int luminance(const QColor& colour)
 }
 
 /*!
+ * A rung of the artwork's own colour ladder: the hue of @p accent kept, but saturation and value set
+ * outright instead of clamped. The page, the drawer and the pressing each take a different rung, so the
+ * three surfaces read as one family with a direction rather than as three copies of the same swatch.
+ */
+inline QColor accentShade(const QColor& accent, qreal saturation, qreal value)
+{
+    float hue{0.0F};
+    float accentSaturation{0.0F};
+    float accentValue{0.0F};
+    accent.getHsvF(&hue, &accentSaturation, &accentValue);
+
+    // A neutral accent carries no hue worth spreading over the page, so the ladder collapses to grey.
+    if((hue < 0.0F) || (accentSaturation < 0.06F)) {
+        QColor grey;
+        grey.setHsvF(0.0, 0.0, value);
+        return grey;
+    }
+
+    QColor shade;
+    shade.setHsvF(static_cast<qreal>(hue), saturation, value);
+    return shade;
+}
+
+/*!
  * A pale wash of @p accent: same hue, saturation capped at @p maxSaturation and the value held near
  * paper. Under a light theme the backdrop and the pressing are tinted from the artwork instead of
  * carrying its full strength, which is what keeps a white layout from looking like a grey one.

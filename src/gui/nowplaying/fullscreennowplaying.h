@@ -281,7 +281,6 @@ private:
 
     QWidget* m_topBar;
     QGraphicsOpacityEffect* m_topBarFade;
-    QGraphicsOpacityEffect* m_bottomBarFade;
     QLabel* m_hoverTip;
     QWidget* m_shortcutPanel;
     QTimer* m_idleTimer;
