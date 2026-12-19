@@ -41,6 +41,9 @@ class QVariantAnimation;
 class QGraphicsOpacityEffect;
 
 namespace Fooyin {
+namespace NowPlaying {
+class GlassTip;
+} // namespace NowPlaying
 class CoverProvider;
 class MusicLibrary;
 class PlaybackModeMenu;
@@ -205,8 +208,12 @@ private:
     /*! Small floating read-out above @p anchor, used by the seek and volume hover states. */
     void showHoverTip(const QString& text, QWidget* anchor, int xPos);
     void hideHoverTip();
+    /*! Gives a control a hint that is shown in the glass pill on hover, replacing the native tooltip. */
+    void setControlTip(QWidget* widget, const QString& text);
 
     void nudgeLyricOffset(int deltaMs);
+    /*! Wheel-adjustable timing offset for the lyrics on screen, saved for this track as it is turned. */
+    void openLyricsOffsetDialog();
 
     /*! Lyric timing offsets are remembered per track, keyed by its file path. */
     [[nodiscard]] QString lyricOffsetFile() const;
@@ -230,6 +237,14 @@ private:
     void loadCover();
     void loadLyrics();
     void refreshBackground();
+
+    /*! Looks the track up in the online lyrics database, lets the user pick a match, and files it as a
+     *  .lrc beside the audio so the choice survives the next time the track is loaded. */
+    void searchOnlineLyrics();
+    void applyChosenLyrics(const QString& content);
+    /*! The .lrc path that belongs to the playing track. Empty when the track has no local file, which
+     *  is the case for radio streams. */
+    [[nodiscard]] QString lyricsFilePath() const;
 
     void seekTo(int ms);
     void toggleWindowMode();
@@ -281,7 +296,7 @@ private:
 
     QWidget* m_topBar;
     QGraphicsOpacityEffect* m_topBarFade;
-    QLabel* m_hoverTip;
+    NowPlaying::GlassTip* m_hoverTip;
     QWidget* m_shortcutPanel;
     QTimer* m_idleTimer;
     bool m_chromeVisible;

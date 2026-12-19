@@ -19,8 +19,10 @@
 
 #include "fullscreennowplaying.h"
 
+#include "glasstip.h"
 #include "lyricscroller.h"
 #include "lyricsparser.h"
+#include "lyricssearchdialog.h"
 #include "pagecolours.h"
 
 #include <core/coresettings.h>
@@ -73,12 +75,14 @@
 #include <QParallelAnimationGroup>
 #include <QPen>
 #include <QPropertyAnimation>
+#include <QPushButton>
 #include <QRandomGenerator>
 #include <QResizeEvent>
 #include <QScreen>
 #include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -111,6 +115,10 @@ constexpr int CollapseDurationMs = 320;
 // strip is exempt: it is the page's controls and never leaves the screen.
 constexpr int IdleHideMs   = 3200;
 constexpr int ChromeFadeMs = 260;
+
+// Controls keep their hint on themselves, so one property both feeds the glass pill and survives the
+// hint text changing with the control's state.
+constexpr auto ControlTipProperty = "ztControlTip";
 
 constexpr int TrackPanelMinWidth    = 260;
 constexpr int TrackPanelMaxWidth    = 420;
@@ -529,9 +537,9 @@ Turntable::Turntable(QWidget* parent)
     , m_playing{false}
 {
     // The artwork answers the pointer now, so it cannot stay a click-through surface: a click
-    // toggles playback and a right click opens the artwork menu.
+    // toggles playback and a right click opens the artwork menu. No tooltip is attached here: the page
+    // covers nearly every pixel, so a native hint would follow the pointer all over the window.
     setCursor(Qt::PointingHandCursor);
-    setToolTip(QStringLiteral("单击播放 / 暂停，右键查看和更换封面"));
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 
     m_spinTimer->setInterval(SpinTickMs);
@@ -1781,14 +1789,14 @@ void FullScreenNowPlaying::buildUi()
     m_collapse->setIconSize(QSize{24, 24});
     m_collapse->setFixedSize(44, 44);
     m_collapse->setCursor(Qt::PointingHandCursor);
-    m_collapse->setToolTip(QStringLiteral("退出全屏播放 (Esc)"));
+    setControlTip(m_collapse, QStringLiteral("退出全屏播放 (Esc)"));
     QObject::connect(m_collapse, &QToolButton::clicked, this, &FullScreenNowPlaying::exitNowPlaying);
 
     m_fullScreenButton = new QToolButton{this};
     m_fullScreenButton->setIconSize(QSize{21, 21});
     m_fullScreenButton->setFixedSize(40, 40);
     m_fullScreenButton->setCursor(Qt::PointingHandCursor);
-    m_fullScreenButton->setToolTip(QStringLiteral("全屏 / 退出全屏 (F11)"));
+    setControlTip(m_fullScreenButton, QStringLiteral("全屏 / 退出全屏 (F11)"));
     m_fullScreenButton->setAutoRaise(true);
     QObject::connect(m_fullScreenButton, &QToolButton::clicked, this, &FullScreenNowPlaying::toggleWindowMode);
 
@@ -1850,6 +1858,11 @@ void FullScreenNowPlaying::buildUi()
     m_lyrics->setScaleFactor(fontScale());
     QObject::connect(m_lyrics, &LyricScroller::seekRequested, this,
                      [this](uint64_t ms) { seekTo(static_cast<int>(ms)); });
+    // The lyric column offers the lookup itself when it has nothing to show: that is where a listener
+    // notices the missing lyrics, so it is where the way to fetch them belongs.
+    QObject::connect(m_lyrics, &LyricScroller::onlineSearchRequested, this, &FullScreenNowPlaying::searchOnlineLyrics);
+    QObject::connect(m_lyrics, &LyricScroller::lyricsOffsetRequested, this,
+                     &FullScreenNowPlaying::openLyricsOffsetDialog);
 
     right->addWidget(m_lyrics, 1);
 
@@ -1883,7 +1896,7 @@ void FullScreenNowPlaying::buildUi()
     m_seek->setRange(0, 0);
     m_seek->setSingleStep(1000);
     m_seek->setPageStep(SeekStepMs);
-    m_seek->setToolTip(QStringLiteral("拖动调整进度 · 滚轮 ±5 秒 · Shift+滚轮 ±1 秒"));
+    setControlTip(m_seek, QStringLiteral("拖动调整进度 · 滚轮 ±5 秒 · Shift+滚轮 ±1 秒"));
 
     QObject::connect(m_seek, &QSlider::sliderPressed, this, [this]() { m_seeking = true; });
     QObject::connect(m_seek, &QSlider::valueChanged, this, [this](int value) {
@@ -1938,7 +1951,7 @@ void FullScreenNowPlaying::buildUi()
     m_prev->setIconSize(QSize{26, 26});
     m_prev->setFixedSize(TransportButtonSize, TransportButtonSize);
     m_prev->setCursor(Qt::PointingHandCursor);
-    m_prev->setToolTip(QStringLiteral("上一首"));
+    setControlTip(m_prev, QStringLiteral("上一首"));
     QObject::connect(m_prev, &QToolButton::clicked, this, [this]() { m_playerController->previous(); });
 
     m_playPause = new QToolButton{this};
@@ -1953,7 +1966,7 @@ void FullScreenNowPlaying::buildUi()
     m_next->setIconSize(QSize{26, 26});
     m_next->setFixedSize(TransportButtonSize, TransportButtonSize);
     m_next->setCursor(Qt::PointingHandCursor);
-    m_next->setToolTip(QStringLiteral("下一首"));
+    setControlTip(m_next, QStringLiteral("下一首"));
     QObject::connect(m_next, &QToolButton::clicked, this, [this]() { m_playerController->next(); });
 
     auto* centre = new QHBoxLayout;
@@ -1978,7 +1991,7 @@ void FullScreenNowPlaying::buildUi()
     m_volume = new Slider{Qt::Horizontal, this};
     m_volume->setRange(0, 100);
     m_volume->setFixedWidth(110);
-    m_volume->setToolTip(QStringLiteral("滚轮 ±5% · Shift+滚轮 ±1% · 点击喇叭或按 M 静音"));
+    setControlTip(m_volume, QStringLiteral("滚轮 ±5% · Shift+滚轮 ±1% · 点击喇叭或按 M 静音"));
     QObject::connect(m_volume, &QSlider::valueChanged, this, [this](int value) {
         if(value > 0) {
             m_lastVolume = static_cast<double>(value) / 100.0;
@@ -2019,16 +2032,13 @@ void FullScreenNowPlaying::buildUi()
     m_trackListButton->setIconSize(QSize{22, 22});
     m_trackListButton->setFixedSize(TrackListButtonSize, TrackListButtonSize);
     m_trackListButton->setCursor(Qt::PointingHandCursor);
-    m_trackListButton->setToolTip(QStringLiteral("音乐列表 (L)"));
+    setControlTip(m_trackListButton, QStringLiteral("音乐列表 (L)"));
     QObject::connect(m_trackListButton, &QToolButton::clicked, this, &FullScreenNowPlaying::toggleTrackList);
     m_trackListButton->raise();
 
-    // Read-outs for the seek and volume sliders: a small floating label that follows the pointer.
-    m_hoverTip = new QLabel{this};
-    m_hoverTip->setObjectName(QStringLiteral("hoverTip"));
-    m_hoverTip->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_hoverTip->setAlignment(Qt::AlignCenter);
-    m_hoverTip->hide();
+    // Read-outs above the transport: a frosted glass pill that follows the pointer, used for the slider
+    // values and for every control's hint so nothing falls back to the flat native tooltip.
+    m_hoverTip = new GlassTip{this};
 
     m_idleTimer = new QTimer{this};
     m_idleTimer->setSingleShot(true);
@@ -2227,16 +2237,10 @@ void FullScreenNowPlaying::applyPageTheme()
     m_upNext->setStyleSheet(QStringLiteral("color: %1;").arg(rgba(colours.text, 132)));
 
     if(m_hoverTip) {
-        m_hoverTip->setStyleSheet(QStringLiteral("QLabel#hoverTip { color: %1; background: %2;"
-                                                 " border: 1px solid %3; border-radius: 9px;"
-                                                 " padding: 3px 9px; }")
-                                      .arg(rgba(colours.text, 240))
-                                      .arg(rgba(colours.window, colours.lightPage() ? 238 : 224))
-                                      .arg(rgba(colours.text, 46)));
-        m_hoverTip->setFont(QFont{font().family()});
-        QFont tipFont{m_hoverTip->font()};
-        tipFont.setPixelSize(std::max(10, qRound(12 * fontScale())));
-        m_hoverTip->setFont(tipFont);
+        QFont tipFont{font()};
+        tipFont.setPixelSize(std::max(11, qRound(13 * fontScale())));
+        m_hoverTip->setTipFont(tipFont);
+        m_hoverTip->setTheme(colours.text, !colours.lightPage());
     }
 
     if(m_trackListPanel) {
@@ -2435,7 +2439,7 @@ void FullScreenNowPlaying::updatePlayState()
     }
 
     m_playPause->setIcon(accentIcon(playing ? Constants::Icons::Pause : Constants::Icons::Play));
-    m_playPause->setToolTip(playing ? QStringLiteral("暂停") : QStringLiteral("播放"));
+    setControlTip(m_playPause, playing ? QStringLiteral("暂停") : QStringLiteral("播放"));
 }
 
 void FullScreenNowPlaying::updatePlayMode()
@@ -2460,7 +2464,7 @@ void FullScreenNowPlaying::updatePlayMode()
     inkPalette.setColor(QPalette::WindowText, pageColours().text);
 
     m_mode->setIcon(PlaybackModeMenu::modeIcon(mode, inkPalette));
-    m_mode->setToolTip(tooltip);
+    setControlTip(m_mode, tooltip);
 
     if(m_modeMenu) {
         m_modeMenu->setPlayMode(mode);
@@ -2497,9 +2501,9 @@ void FullScreenNowPlaying::updateVolumeIcon()
     }
 
     m_volumeIcon->setIcon(themedIcon(iconName));
-    m_volumeIcon->setToolTip(QStringLiteral("%1 (M) · 当前 %2%")
-                                 .arg(volume <= 0.001 ? QStringLiteral("取消静音") : QStringLiteral("静音"))
-                                 .arg(static_cast<int>(qRound(volume * 100.0))));
+    setControlTip(m_volumeIcon, QStringLiteral("%1 (M) · 当前 %2%")
+                                    .arg(volume <= 0.001 ? QStringLiteral("取消静音") : QStringLiteral("静音"))
+                                    .arg(static_cast<int>(qRound(volume * 100.0))));
 }
 
 void FullScreenNowPlaying::updateSeekRange()
@@ -2637,6 +2641,87 @@ void FullScreenNowPlaying::loadLyrics()
     const QVector<LyricLine> lines = parseLyrics(content);
 
     m_lyrics->setLyrics(lines, isSynchronised(lines));
+}
+
+QString FullScreenNowPlaying::lyricsFilePath() const
+{
+    // A .lrc beside the audio is what @fn readLocalLyrics looks for first, so the file the dialog writes
+    // is the same file the page reads the next time the track is loaded.
+    const QFileInfo info{m_track.filepath()};
+    if(!info.exists() || !info.isFile()) {
+        return {};
+    }
+
+    return info.absolutePath() + QStringLiteral("/") + info.completeBaseName() + QStringLiteral(".lrc");
+}
+
+void FullScreenNowPlaying::searchOnlineLyrics()
+{
+    if(!m_track.isValid()) {
+        return;
+    }
+
+    auto* dialog = new LyricsSearchDialog{m_track.title(), m_track.artist(), m_track.album(),
+                                          static_cast<int>(m_track.duration()), this};
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+
+    QObject::connect(dialog, &QDialog::accepted, this, [this, dialog]() {
+        const QString content = dialog->lyrics();
+        if(!content.trimmed().isEmpty()) {
+            applyChosenLyrics(content);
+        }
+    });
+
+    dialog->open();
+}
+
+void FullScreenNowPlaying::applyChosenLyrics(const QString& content)
+{
+    const QVector<LyricLine> lines = parseLyrics(content);
+
+    // The chosen lyrics go on screen straight away: a track can carry its lyrics in a tag, and that tag
+    // would still win over the new file when the page reloads itself, so the page shows the choice now
+    // and leaves the file for the next time the track is opened elsewhere.
+    m_lyrics->setLyrics(lines, isSynchronised(lines));
+
+    const QString path = lyricsFilePath();
+    if(path.isEmpty()) {
+        showHoverTip(QStringLiteral("当前播放的是网络流，歌词已显示但无法保存"), m_lyrics, m_lyrics->width() / 2);
+        return;
+    }
+
+    if(QFileInfo::exists(path)) {
+        const auto answer
+            = QMessageBox::question(this, QStringLiteral("歌词已存在"),
+                                    QStringLiteral("同目录下已有 %1，要覆盖它吗？").arg(QFileInfo{path}.fileName()),
+                                    QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if(answer != QMessageBox::Yes) {
+            return;
+        }
+    }
+
+    QFile file{path};
+    if(!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        QMessageBox::warning(this, QStringLiteral("无法保存歌词"),
+                             QStringLiteral("写入 %1 失败，请检查目录权限。").arg(path));
+        return;
+    }
+
+    QString payload = content;
+    if(!payload.endsWith(QLatin1Char('\n'))) {
+        payload += QLatin1Char('\n');
+    }
+
+    const bool written = file.write(payload.toUtf8()) >= 0;
+    file.close();
+
+    if(!written) {
+        QMessageBox::warning(this, QStringLiteral("无法保存歌词"),
+                             QStringLiteral("写入 %1 失败，请检查目录权限。").arg(path));
+        return;
+    }
+
+    showHoverTip(QStringLiteral("歌词已保存到 %1").arg(QFileInfo{path}.fileName()), m_lyrics, m_lyrics->width() / 2);
 }
 
 void FullScreenNowPlaying::refreshBackground()
@@ -2848,27 +2933,30 @@ void FullScreenNowPlaying::showHoverTip(const QString& text, QWidget* anchor, in
         return;
     }
 
-    m_hoverTip->setText(text);
-    m_hoverTip->adjustSize();
+    m_hoverTip->showTip(text, anchor, xPos);
+}
 
-    const QPoint anchorOrigin = anchor->mapTo(this, QPoint{0, 0});
-    int x                     = anchorOrigin.x() + xPos - (m_hoverTip->width() / 2);
-    x                         = std::clamp(x, 8, std::max(8, width() - m_hoverTip->width() - 8));
-
-    int y = anchorOrigin.y() - m_hoverTip->height() - 8;
-    if(y < 4) {
-        y = anchorOrigin.y() + anchor->height() + 8;
+void FullScreenNowPlaying::setControlTip(QWidget* widget, const QString& text)
+{
+    if(widget == nullptr) {
+        return;
     }
 
-    m_hoverTip->move(x, y);
-    m_hoverTip->show();
-    m_hoverTip->raise();
+    // The native tooltip is dropped rather than kept as a fallback: it is exactly the flat grey plate the
+    // glass pill replaces, and it would also pop up on top of the pill.
+    widget->setToolTip({});
+    widget->setProperty(ControlTipProperty, text);
+
+    if(!widget->property("ztControlTipInstalled").toBool()) {
+        widget->setProperty("ztControlTipInstalled", true);
+        widget->installEventFilter(this);
+    }
 }
 
 void FullScreenNowPlaying::hideHoverTip()
 {
     if(m_hoverTip) {
-        m_hoverTip->hide();
+        m_hoverTip->hideTip();
     }
 }
 
@@ -2888,6 +2976,77 @@ void FullScreenNowPlaying::nudgeLyricOffset(int deltaMs)
                                                   .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
                                                   .arg(m_lyricOffset);
     showHoverTip(text, m_lyrics, m_lyrics->width() / 2);
+}
+
+void FullScreenNowPlaying::openLyricsOffsetDialog()
+{
+    if(!m_lyrics) {
+        return;
+    }
+
+    auto* dialog = new QDialog{this};
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QStringLiteral("调整歌词时间"));
+    // A tool window rather than a modal one: the lyrics have to stay readable while the offset is dialled
+    // in, and the wheel has to keep reaching the box instead of the page behind it.
+    dialog->setWindowFlag(Qt::Tool, true);
+
+    auto* spin = new QSpinBox{dialog};
+    spin->setRange(-3000, 3000);
+    spin->setSingleStep(LyricOffsetStepMs);
+    spin->setSuffix(QStringLiteral(" ms"));
+    spin->setValue(m_lyricOffset);
+    spin->setAccelerated(true);
+    spin->setFocusPolicy(Qt::StrongFocus);
+    spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    spin->setMinimumWidth(150);
+
+    auto* hint = new QLabel{dialog};
+    hint->setWordWrap(true);
+    hint->setText(QStringLiteral("正值让歌词延后，负值让歌词提前。滚轮一格 %1 ms，改动立刻生效并按这首歌记住。")
+                      .arg(LyricOffsetStepMs));
+    hint->setMinimumWidth(260);
+
+    auto* reset = new QPushButton{QStringLiteral("归零"), dialog};
+    auto* close = new QPushButton{QStringLiteral("关闭"), dialog};
+
+    QObject::connect(spin, &QSpinBox::valueChanged, this, [this](int value) {
+        m_lyricOffset = std::clamp(value, -3000, 3000);
+        if(m_lyrics) {
+            m_lyrics->setOffset(m_lyricOffset);
+        }
+        // Stored as the wheel turns rather than on a button press: a timing that was right while it was
+        // dialled in would otherwise be forgotten as soon as the page is reopened.
+        storeLyricOffset(m_lyricOffset);
+    });
+    QObject::connect(reset, &QPushButton::clicked, spin, [spin]() { spin->setValue(0); });
+    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::close);
+
+    auto* box = new QHBoxLayout;
+    box->setContentsMargins(0, 0, 0, 0);
+    box->setSpacing(8);
+    box->addWidget(new QLabel{QStringLiteral("偏移"), dialog});
+    box->addWidget(spin, 1);
+    box->addWidget(reset);
+
+    auto* layout = new QVBoxLayout{dialog};
+    layout->setContentsMargins(16, 14, 16, 12);
+    layout->setSpacing(10);
+    layout->addLayout(box);
+    layout->addWidget(hint);
+    layout->addWidget(close, 0, Qt::AlignRight);
+
+    dialog->adjustSize();
+
+    // Sits over the lower part of the lyric column, so the lines being judged stay on screen.
+    const QPoint anchor = m_lyrics->mapTo(this, QPoint{m_lyrics->width() / 2, m_lyrics->height() - 90});
+    dialog->move(anchor - QPoint{dialog->width() / 2, dialog->height() / 2});
+
+    dialog->show();
+    dialog->raise();
+    dialog->activateWindow();
+    spin->setFocus();
+    spin->selectAll();
 }
 
 QString FullScreenNowPlaying::lyricOffsetFile() const
@@ -3093,7 +3252,7 @@ void FullScreenNowPlaying::buildTrackListPanel()
     close->setIconSize(QSize{16, 16});
     close->setFixedSize(28, 28);
     close->setCursor(Qt::PointingHandCursor);
-    close->setToolTip(QStringLiteral("收起音乐列表"));
+    setControlTip(close, QStringLiteral("收起音乐列表"));
     m_trackListClose = close;
     QObject::connect(close, &QToolButton::clicked, this, &FullScreenNowPlaying::toggleTrackList);
 
@@ -3232,7 +3391,7 @@ void FullScreenNowPlaying::setTrackListOpen(bool open)
     // The floating entry hides while the drawer is out: it sits where the drawer lands, and a button
     // half swallowed by the drawer looks like a mistake.
     m_trackListButton->setVisible(!open && m_chromeVisible);
-    m_trackListButton->setToolTip(open ? QStringLiteral("收起音乐列表 (L)") : QStringLiteral("音乐列表 (L)"));
+    setControlTip(m_trackListButton, open ? QStringLiteral("收起音乐列表 (L)") : QStringLiteral("音乐列表 (L)"));
 
     m_trackListAnimation->stop();
     m_trackListAnimation->setStartValue(QPoint{m_trackListPanel->x(), panelY});
@@ -3645,6 +3804,27 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
                 break;
             default:
                 break;
+        }
+    }
+
+    // Hints for the controls and sliders: the pill is shown on hover so every control speaks the same
+    // language, and cleared as soon as the pointer leaves so nothing lingers over the page.
+    if(inPage && widget) {
+        const QString controlTip = widget->property(ControlTipProperty).toString();
+        if(!controlTip.isEmpty()) {
+            switch(event->type()) {
+                case QEvent::Enter:
+                    if(m_chromeVisible) {
+                        showHoverTip(controlTip, widget, widget->width() / 2);
+                    }
+                    break;
+                case QEvent::Leave:
+                case QEvent::Hide:
+                    hideHoverTip();
+                    break;
+                default:
+                    break;
+            }
         }
     }
 

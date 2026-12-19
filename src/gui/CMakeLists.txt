@@ -386,10 +386,16 @@ set(SOURCES
     metadatalookup/trackmatchmodel.h
     nowplaying/fullscreennowplaying.cpp
     nowplaying/fullscreennowplaying.h
+    nowplaying/glasstip.cpp
+    nowplaying/glasstip.h
     nowplaying/lyricscroller.cpp
     nowplaying/lyricscroller.h
     nowplaying/lyricsparser.cpp
     nowplaying/lyricsparser.h
+    nowplaying/lyricssearchdialog.cpp
+    nowplaying/lyricssearchdialog.h
+    nowplaying/simplifiedchinese.cpp
+    nowplaying/simplifiedchinese.h
     nowplayingoutput/nowplayingoutputpage.cpp
     nowplayingoutput/nowplayingoutputpage.h
     nowplayingoutput/nowplayingoutputservice.cpp

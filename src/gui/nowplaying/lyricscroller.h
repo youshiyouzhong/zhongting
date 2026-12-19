@@ -26,6 +26,7 @@
 #include <QStaticText>
 #include <QWidget>
 
+class QContextMenuEvent;
 class QVariantAnimation;
 
 namespace Fooyin::NowPlaying {
@@ -57,11 +58,17 @@ public:
 
 Q_SIGNALS:
     void seekRequested(uint64_t ms);
+    /*! Emitted when the empty state's lookup pill is clicked: the page then searches the online
+     *  database and files the chosen lyrics beside the track. */
+    void onlineSearchRequested();
+    /*! Emitted from the context menu when the lyrics need to be nudged against the music. */
+    void lyricsOffsetRequested();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
@@ -74,6 +81,9 @@ private:
     [[nodiscard]] qreal wrappedHeight(const LyricLine& line, const QFont& font, int width,
                                       qreal translationScale) const;
     void setCurrentIndex(int index, bool animate);
+    /*! Lays out the empty state - the notice and the lookup pill beside it - and remembers where the
+     *  pill landed so a press can be matched against it without a child widget. */
+    void layoutEmptyState();
 
     QVector<LyricLine> m_lines;
     bool m_synchronised{false};
@@ -94,6 +104,10 @@ private:
 
     /*! Pre-shaped lines for every row that is not being sung, keyed by row index and dropped on relayout. */
     QHash<int, QStaticText> m_staticTexts;
+
+    /*! Rect of the empty state's lookup pill, and whether the pointer is over it. */
+    QRectF m_searchPillRect;
+    bool m_searchHovered{false};
 
     QVariantAnimation* m_animation;
 };

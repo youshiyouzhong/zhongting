@@ -21,10 +21,15 @@
 
 #include "pagecolours.h"
 
+#include <QAction>
 #include <QColor>
+#include <QContextMenuEvent>
 #include <QFontMetrics>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPen>
+#include <QRectF>
 #include <QResizeEvent>
 #include <QTextLayout>
 #include <QTextOption>
@@ -46,6 +51,20 @@ constexpr int MaxScrollDuration = 700;
 constexpr int ActiveFontPx           = 24;
 constexpr int InactiveFontPx         = 16;
 constexpr qreal TranslationReduction = 0.84;
+
+constexpr int EmptyStateNotice = 150;
+constexpr int EmptyStateHint   = 108;
+constexpr int EmptyPillGap     = 14;
+constexpr int EmptyPillPadX    = 16;
+constexpr int EmptyPillPadY    = 7;
+
+/*! The small face used for the hint under the empty notice and for the lookup pill's label. */
+QFont emptyStateHintFont(const QFont& base)
+{
+    QFont hint{base};
+    hint.setPixelSize(std::max(9, qRound(static_cast<qreal>(base.pixelSize()) * 0.72)));
+    return hint;
+}
 } // namespace
 
 LyricScroller::LyricScroller(QWidget* parent)
@@ -224,6 +243,27 @@ qreal LyricScroller::wrappedHeight(const LyricLine& line, const QFont& font, int
     return height;
 }
 
+void LyricScroller::layoutEmptyState()
+{
+    const QFontMetrics noticeMetrics{m_inactiveFont};
+    const QFont pillFont = emptyStateHintFont(m_inactiveFont);
+    const QFontMetrics pillMetrics{pillFont};
+
+    const int noticeWidth = noticeMetrics.horizontalAdvance(QStringLiteral("未找到歌词"));
+    const int pillWidth   = pillMetrics.horizontalAdvance(QStringLiteral("点击手动搜索")) + (EmptyPillPadX * 2);
+    const int pillHeight  = pillMetrics.height() + (EmptyPillPadY * 2);
+
+    const qreal totalWidth = noticeWidth + EmptyPillGap + pillWidth;
+    const qreal left       = (width() - totalWidth) / 2.0;
+
+    // A hint line's height above the centre: the pair sits where the bare notice used to sit, so the
+    // empty state does not shift when the pill is added beside it.
+    const qreal centreY = (height() / 2.0) - ((noticeMetrics.height() + 6) / 2.0);
+
+    m_searchPillRect = QRectF{left + noticeWidth + EmptyPillGap, centreY - (pillHeight / 2.0),
+                              static_cast<qreal>(pillWidth), static_cast<qreal>(pillHeight)};
+}
+
 void LyricScroller::rebuildLayout()
 {
     m_rowTops.clear();
@@ -338,18 +378,38 @@ void LyricScroller::paintEvent(QPaintEvent* event)
     const auto colours = pageColours();
 
     if(m_lines.empty()) {
-        const QFontMetrics metrics{m_inactiveFont};
-        painter.setFont(m_inactiveFont);
-        painter.setPen(withAlpha(colours.text, 150));
-        painter.drawText(rect().adjusted(0, 0, 0, -metrics.height() - 6), Qt::AlignCenter,
-                         QStringLiteral("未找到歌词"));
+        layoutEmptyState();
 
-        QFont hintFont{m_inactiveFont};
-        hintFont.setPixelSize(std::max(9, qRound(static_cast<qreal>(m_inactiveFont.pixelSize()) * 0.72)));
-        painter.setFont(hintFont);
-        painter.setPen(withAlpha(colours.text, 108));
-        painter.drawText(rect().adjusted(HorizontalPadding, metrics.height() + 6, -HorizontalPadding, 0),
-                         Qt::AlignHCenter | Qt::AlignTop, QStringLiteral("可在「设置 → 插件 → 歌词」中配置歌词来源"));
+        const QFontMetrics noticeMetrics{m_inactiveFont};
+        const QFont pillFont = emptyStateHintFont(m_inactiveFont);
+
+        painter.setFont(m_inactiveFont);
+        painter.setPen(withAlpha(colours.text, EmptyStateNotice));
+        const QString notice  = QStringLiteral("未找到歌词");
+        const int noticeWidth = noticeMetrics.horizontalAdvance(notice);
+        const QRectF noticeRect{m_searchPillRect.left() - EmptyPillGap - noticeWidth, m_searchPillRect.top(),
+                                static_cast<qreal>(noticeWidth), m_searchPillRect.height()};
+        painter.drawText(noticeRect, Qt::AlignVCenter | Qt::AlignRight, notice);
+
+        // The lookup lives on the notice itself: a track with no lyrics is exactly where someone wants
+        // to be told that a search is one click away.
+        painter.setPen(QPen{withAlpha(colours.text, m_searchHovered ? 96 : 46), 1});
+        painter.setBrush(withAlpha(colours.text, m_searchHovered ? 52 : 30));
+        const qreal pillRadius = m_searchPillRect.height() / 2.0;
+        painter.drawRoundedRect(m_searchPillRect.adjusted(0.5, 0.5, -0.5, -0.5), pillRadius, pillRadius);
+
+        painter.setFont(pillFont);
+        painter.setPen(withAlpha(colours.text, m_searchHovered ? 255 : 232));
+        painter.drawText(m_searchPillRect, Qt::AlignCenter, QStringLiteral("点击手动搜索"));
+
+        painter.setFont(pillFont);
+        painter.setPen(withAlpha(colours.text, EmptyStateHint));
+        const QFontMetrics pillMetrics{pillFont};
+        const QRectF hintRect{static_cast<qreal>(HorizontalPadding), m_searchPillRect.bottom() + 12,
+                              static_cast<qreal>(width() - (HorizontalPadding * 2)),
+                              static_cast<qreal>(pillMetrics.height())};
+        painter.drawText(hintRect, Qt::AlignHCenter | Qt::AlignTop,
+                         QStringLiteral("从 LRCLIB 在线歌词库查找，选定后保存为同名 .lrc 到歌曲目录"));
         return;
     }
 
@@ -557,6 +617,12 @@ void LyricScroller::paintEvent(QPaintEvent* event)
 
 void LyricScroller::mousePressEvent(QMouseEvent* event)
 {
+    if(m_lines.empty() && event->button() == Qt::LeftButton && m_searchPillRect.contains(event->position())) {
+        Q_EMIT onlineSearchRequested();
+        event->accept();
+        return;
+    }
+
     if(event->button() != Qt::LeftButton || !m_synchronised) {
         QWidget::mousePressEvent(event);
         return;
@@ -570,6 +636,17 @@ void LyricScroller::mousePressEvent(QMouseEvent* event)
 
 void LyricScroller::mouseMoveEvent(QMouseEvent* event)
 {
+    if(m_lines.empty()) {
+        const bool overPill = m_searchPillRect.contains(event->position());
+        if(overPill != m_searchHovered) {
+            m_searchHovered = overPill;
+            setCursor(overPill ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            update();
+        }
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
+
     if(!m_synchronised) {
         QWidget::mouseMoveEvent(event);
         return;
@@ -584,9 +661,36 @@ void LyricScroller::mouseMoveEvent(QMouseEvent* event)
     QWidget::mouseMoveEvent(event);
 }
 
+void LyricScroller::contextMenuEvent(QContextMenuEvent* event)
+{
+    // Offered whatever the column currently shows: the lyrics on screen may be the wrong version, a
+    // plain text file where a timed one exists, or too sparse to follow.
+    QMenu menu{this};
+    QAction* offset = nullptr;
+    if(!m_lines.empty()) {
+        offset = menu.addAction(QStringLiteral("调整歌词时间"));
+        menu.addSeparator();
+    }
+    QAction* search = menu.addAction(m_lines.empty() ? QStringLiteral("搜索在线歌词") : QStringLiteral("重新搜索歌词"));
+
+    QAction* chosen = menu.exec(event->globalPos());
+    if(chosen == search) {
+        Q_EMIT onlineSearchRequested();
+    }
+    else if(chosen != nullptr && chosen == offset) {
+        Q_EMIT lyricsOffsetRequested();
+    }
+
+    event->accept();
+}
+
 void LyricScroller::leaveEvent(QEvent* event)
 {
     m_hovered = -1;
+    if(m_searchHovered) {
+        m_searchHovered = false;
+        unsetCursor();
+    }
     update();
     QWidget::leaveEvent(event);
 }
