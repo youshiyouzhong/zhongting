@@ -91,7 +91,7 @@ struct PlaylistHandlerHarness
 {
     explicit PlaylistHandlerHarness(SettingsManager& settings, QString dbFilePath = {})
         : m_dbFilePath{std::move(dbFilePath)}
-        , dbPool{[this]() {
+        , dbPool{[this] {
             EXPECT_TRUE(dbDir.isValid());
 
             DbConnection::DbParams params;
@@ -550,6 +550,35 @@ TEST(PlaylistHandlerTest, TracksMetadataChangedUpdatesAutoPlaylistTrackCustomTag
     ASSERT_EQ(changeSet.updatedEntries.size(), 1);
     EXPECT_EQ(playlistTrack->track.metaValue(u"custom"_s), u"After"_s);
     EXPECT_EQ(changeSet.updatedEntries.front(), playlistTrack->entryId);
+}
+
+TEST(PlaylistHandlerTest, AutoPlaylistReevaluatesLibraryConnectionAfterRename)
+{
+    QTemporaryDir dir;
+    SettingsManager settings{dir.filePath(u"settings.ini"_s)};
+    registerCoreSettings(settings);
+    PlaylistHandlerHarness harness{settings};
+    ASSERT_TRUE(harness.dbInitialised);
+
+    LibraryInfo library{.name           = u"Music"_s,
+                        .path           = u"testsource://home"_s,
+                        .id             = 7,
+                        .providerId     = u"testsource"_s,
+                        .connectionName = u"Home"_s};
+    auto track = makeTrack(u"testsource://home/42"_s, 42);
+    track.setLibraryId(library.id);
+    harness.library.setLibrary(library);
+    harness.library.setLibraryTracks({track});
+
+    auto* playlist = harness.handler.createNewAutoPlaylist(
+        u"Home music"_s, u"%libraryprovider% IS testsource AND %libraryconnection% IS Home"_s);
+    ASSERT_NE(playlist, nullptr);
+    ASSERT_EQ(playlist->trackCount(), 1);
+
+    library.connectionName = u"Office"_s;
+    harness.library.setLibrary(library);
+    Q_EMIT harness.library.tracksSorted({track});
+    EXPECT_TRUE(QTest::qWaitFor([playlist] { return playlist->trackCount() == 0; }));
 }
 
 TEST(PlaylistHandlerTest, AutoPlaylistsOnlyContainLibraryTracks)

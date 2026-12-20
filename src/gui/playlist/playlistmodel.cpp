@@ -649,7 +649,7 @@ PlaylistModel::PlaylistModel(PlaylistInteractor* playlistInteractor, AudioLoader
         m_editorAppearance = value.value<TrackEditorAppearance>();
         invalidateData();
     });
-    auto refreshRatingStars = [this]() {
+    auto refreshRatingStars = [this] {
         if(m_currentPlaylist) {
             reset(m_currentPlaylist->playlistTracks());
         }
@@ -665,7 +665,7 @@ PlaylistModel::PlaylistModel(PlaylistInteractor* playlistInteractor, AudioLoader
         notifyDataChangedForSubtree({}, {Qt::FontRole});
     });
     m_settings->subscribe<Settings::Gui::IconTheme>(
-        this, [this]() { notifyDataChangedForSubtree({}, {Qt::DecorationRole, Qt::SizeHintRole}); });
+        this, [this] { notifyDataChangedForSubtree({}, {Qt::DecorationRole, Qt::SizeHintRole}); });
 
     QObject::connect(&m_populator, &PlaylistPopulator::populationFinished, this, [this](uint64_t generation) {
         if(generation != m_populationGeneration) {
@@ -1296,6 +1296,11 @@ void PlaylistModel::changeColumnAlignment(int column, Qt::Alignment alignment)
     m_columnAlignments[column] = alignment;
 }
 
+void PlaylistModel::setInlineEditorSelection(QItemSelectionModel* selection, const TrackList& tracks)
+{
+    m_inlineEditorSelection.update(m_library, selection, tracks);
+}
+
 void PlaylistModel::resetColumnAlignment(int column)
 {
     if(column < 0 || std::cmp_greater_equal(column, m_columnAlignments.size())) {
@@ -1640,7 +1645,7 @@ void PlaylistModel::refreshPlaylistRows(const UId& playlistId, const std::vector
     if(!m_playlistLoaded) {
         QObject::connect(
             this, &PlaylistModel::playlistLoaded, this,
-            [this, playlistId, entryIds]() { refreshPlaylistRows(playlistId, entryIds); }, Qt::SingleShotConnection);
+            [this, playlistId, entryIds] { refreshPlaylistRows(playlistId, entryIds); }, Qt::SingleShotConnection);
         return;
     }
 
@@ -1928,7 +1933,8 @@ PlaylistModel::editableTrackContext(const QModelIndex& index) const
 bool PlaylistModel::canEditTrack(const Track& track, const EditableTrackContext& context) const
 {
     if(context.ratingField || context.loveField) {
-        return true;
+        return !m_library
+            || m_library->writableStats(track).testFlag(context.ratingField ? Track::Stat::Rating : Track::Stat::Loved);
     }
 
     if(track.isInArchive() || track.hasCue()) {
@@ -2045,16 +2051,16 @@ PlaylistPopulationRequest PlaylistModel::populationRequest()
         request.queueIndexes = m_playerController->playbackQueue().indexesForPlaylist(request.playlistId);
     }
 
-    request.scriptData                         = m_scriptContext->playbackContext();
-    request.scriptData.playlistData.playlistId = request.playlistId;
-    request.scriptData.playlistData.name       = m_currentPlaylist ? m_currentPlaylist->name() : QString{};
-    request.scriptData.playlistData.trackCount = request.trackCount;
+    request.scriptSnapshot                              = m_scriptContext->playbackSnapshot();
+    request.scriptSnapshot.data.playlistData.playlistId = request.playlistId;
+    request.scriptSnapshot.data.playlistData.name       = m_currentPlaylist ? m_currentPlaylist->name() : QString{};
+    request.scriptSnapshot.data.playlistData.trackCount = request.trackCount;
     request.scriptOptions = {.trackListContextPolicy = TrackListContextPolicy::Placeholder,
                              .trackListPlaceholder   = u"|Loading|"_s,
                              .escapeRichText         = true,
                              .useVariousArtists      = m_settings->value<Settings::Core::UseVariousForCompilations>(),
                              .ratingSymbols          = Gui::ratingStarSymbols(*m_settings)};
-    request.scriptData.freeze();
+    request.scriptSnapshot.data.freeze();
     return request;
 }
 
@@ -2445,24 +2451,25 @@ QVariant PlaylistModel::trackData(PlaylistItem* item, const QModelIndex& index, 
     const bool singleColumnMode = m_columns.empty();
     const bool isPlaying        = trackIsPlaying(playlistTrack, item->index());
 
-    const auto ratingForTrack = [this, &track]() {
+    const auto ratingForTrack = [this, &track, &index] {
         StarRating rating{track.rating(),
                           5,
                           m_editorAppearance.starRatingSize,
                           m_editorAppearance.ratingStarColours,
                           m_editorAppearance.unratedStarColour,
                           m_editorAppearance.ratingSymbols};
+        rating.setRatingSteps(m_inlineEditorSelection.ratingSteps(index, track));
         rating.setSymbolFont(m_editorAppearance.ratingSymbolFont);
         return rating;
     };
-    const auto loveForTrack = [this, &track]() {
+    const auto loveForTrack = [this, &track] {
         HeartValue love{track.isLoved(), m_editorAppearance.loveHeartSize, m_editorAppearance.loveHeartColour,
                         m_editorAppearance.unlovedHeartColour, m_editorAppearance.loveSymbols};
         love.setSymbolFont(m_editorAppearance.loveSymbolFont);
         return love;
     };
 
-    const auto getCoverData = [this, &index, column]() -> std::optional<std::pair<const Track*, QSize>> {
+    const auto getCoverData = [this, &index, column] -> std::optional<std::pair<const Track*, QSize>> {
         if(std::cmp_greater_equal(column, m_columnSizes.size())) {
             return {};
         }
@@ -2666,6 +2673,7 @@ QVariant PlaylistModel::trackData(PlaylistItem* item, const QModelIndex& index, 
             return QVariant::fromValue(
                 InlineTrackEditors{.love            = loveForTrack(),
                                    .rating          = ratingForTrack(),
+                                   .canLove         = m_inlineEditorSelection.canLove(index, track),
                                    .hideEmptyLove   = m_editorAppearance.loveEditorOnlyOnHover,
                                    .hideEmptyRating = m_editorAppearance.ratingEditorOnlyOnHover});
         case PlaylistItem::Role::PlayingIcon: {

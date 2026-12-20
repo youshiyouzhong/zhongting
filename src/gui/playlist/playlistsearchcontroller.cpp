@@ -23,6 +23,7 @@
 #include "playlistmodel.h"
 #include "playlistview.h"
 
+#include <core/library/librarymanager.h>
 #include <core/playlist/playlist.h>
 #include <core/scripting/scriptparser.h>
 #include <core/scripting/scripttypes.h>
@@ -55,6 +56,7 @@ struct MatchEvalRequest
     QString search;
     QString script;
     PlaylistSearchController::Mode mode;
+    LibraryInfoMap libraries;
 };
 
 std::vector<int> evaluateMatches(const MatchEvalRequest& request)
@@ -69,7 +71,7 @@ std::vector<int> evaluateMatches(const MatchEvalRequest& request)
     const TrackList trackList = PlaylistTrack::toTracks(request.tracks);
 
     ScriptPlaylistData row;
-    const ScriptContext context{.tracks = &trackList, .playlistData = &row};
+    const ScriptContext context{.tracks = &trackList, .playlistData = &row, .libraries = &request.libraries};
 
     std::vector<int> matches;
     matches.reserve(request.tracks.size());
@@ -91,13 +93,14 @@ std::vector<int> evaluateMatches(const MatchEvalRequest& request)
 
 PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistController, PlaylistModel* model,
                                                    PlaylistView* view, QHeaderView* header, SettingsManager* settings,
-                                                   QWidget* parent)
+                                                   LibraryManager* libraryManager, QWidget* parent)
     : QObject{parent}
     , m_playlistController{playlistController}
     , m_model{model}
     , m_view{view}
     , m_header{header}
     , m_settings{settings}
+    , m_libraryManager{libraryManager}
     , m_widget{new QWidget(parent)}
     , m_search{new QLineEdit(m_widget)}
     , m_previous{new ToolButton(m_settings, m_widget)}
@@ -119,11 +122,11 @@ PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistC
 
     m_previous->setToolTip(tr("Previous match"));
     m_previous->setIcon(Gui::iconFromTheme(Constants::Icons::Up));
-    QObject::connect(m_previous, &QToolButton::clicked, this, [this]() { navigate(-1); });
+    QObject::connect(m_previous, &QToolButton::clicked, this, [this] { navigate(-1); });
 
     m_next->setToolTip(tr("Next match"));
     m_next->setIcon(Gui::iconFromTheme(Constants::Icons::Down));
-    QObject::connect(m_next, &QToolButton::clicked, this, [this]() { navigate(1); });
+    QObject::connect(m_next, &QToolButton::clicked, this, [this] { navigate(1); });
 
     m_close->setToolTip(tr("Close"));
     m_close->setIcon(Gui::iconFromTheme(Constants::Icons::Close));
@@ -136,6 +139,8 @@ PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistC
     layout->addWidget(m_close);
     m_widget->hide();
 
+    QObject::connect(m_libraryManager, &LibraryManager::librariesChanged, this,
+                     &PlaylistSearchController::refreshMatchesIfOpen);
     QObject::connect(m_search, &QLineEdit::textChanged, this, &PlaylistSearchController::refreshMatches);
     QObject::connect(m_playlistController, &PlaylistController::currentPlaylistChanged, this,
                      &PlaylistSearchController::markResultsOutOfDate);
@@ -143,7 +148,7 @@ PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistC
                      &PlaylistSearchController::markResultsOutOfDate);
     QObject::connect(m_playlistController, &PlaylistController::currentPlaylistTracksChanged, this,
                      &PlaylistSearchController::markResultsOutOfDate);
-    QObject::connect(m_model, &QAbstractItemModel::modelReset, this, [this]() {
+    QObject::connect(m_model, &QAbstractItemModel::modelReset, this, [this] {
         if(!isOpen()) {
             return;
         }
@@ -159,7 +164,7 @@ PlaylistSearchController::PlaylistSearchController(PlaylistController* playlistC
     });
     QObject::connect(
         m_model, &PlaylistModel::playlistLoaded, this,
-        [this]() {
+        [this] {
             if(isOpen() && m_resultsOutOfDate && m_view->selectionModel()) {
                 m_view->selectionModel()->clearSelection();
             }
@@ -272,7 +277,8 @@ void PlaylistSearchController::refreshMatches()
                              .tracks     = playlist->playlistTracks(),
                              .search     = search,
                              .script     = m_settings->value<Settings::Gui::PlaylistSearchScript>(),
-                             .mode       = static_cast<Mode>(m_settings->value<Settings::Gui::PlaylistSearchMode>())};
+                             .mode       = static_cast<Mode>(m_settings->value<Settings::Gui::PlaylistSearchMode>()),
+                             .libraries  = m_libraryManager->allLibraries()};
 
     const UId playlistId = request.playlistId;
 
@@ -347,7 +353,7 @@ bool PlaylistSearchController::eventFilter(QObject* watched, QEvent* event)
     }
 
     if(event->type() == QEvent::ShortcutOverride) {
-        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
         if(keyEvent->key() == Qt::Key_F3) {
             event->accept();
             return true;
@@ -355,8 +361,8 @@ bool PlaylistSearchController::eventFilter(QObject* watched, QEvent* event)
     }
 
     if(event->type() == QEvent::KeyPress) {
-        auto* keyEvent = static_cast<QKeyEvent*>(event);
-        const int key  = keyEvent->key();
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const int key        = keyEvent->key();
 
         if(key == Qt::Key_Escape) {
             close();

@@ -167,7 +167,8 @@ void SpectrogramSeekBar::applyConfig(const SpectrogramConfig& config)
 {
     const bool analysisChanged = m_config.fftSize != config.fftSize || m_config.windowFunction != config.windowFunction
                               || m_config.channelMode != config.channelMode
-                              || m_config.timeColumns != config.timeColumns;
+                              || m_config.timeColumns != config.timeColumns
+                              || (m_config.analyseRemoteFiles != config.analyseRemoteFiles && m_track.isRemoteFile());
 
     m_config = config;
     m_resizeTimer.stop();
@@ -486,7 +487,7 @@ void SpectrogramSeekBar::generate()
 
     update();
 
-    if(!m_track.isValid()) {
+    if(!m_track.isValid() || (!m_config.analyseRemoteFiles && m_track.isRemoteFile())) {
         return;
     }
 
@@ -499,7 +500,7 @@ void SpectrogramSeekBar::generate()
     const int channels     = m_config.channelMode == ChannelMode::Unchanged ? 2 : 1;
 
     QMetaObject::invokeMethod(&m_generator, [this, request = m_request, track = m_track, config = m_config, mono,
-                                             firstChannel, channels, token = m_generator.prepareWork()]() {
+                                             firstChannel, channels, token = m_generator.prepareWork()] {
         m_generator.generate(request, track, config.fftSize, config.timeColumns,
                              static_cast<VisualisationSession::SpectrumWindowFunction>(config.windowFunction), mono,
                              firstChannel, channels, token);

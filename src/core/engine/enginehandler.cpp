@@ -35,8 +35,9 @@
 #include <QTimer>
 #include <QTimerEvent>
 
+#include <algorithm>
 #include <limits>
-#include <utility>
+#include <ranges>
 
 Q_LOGGING_CATEGORY(ENG_HANDLER, "fy.engine")
 
@@ -93,6 +94,7 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
 
     QObject::connect(m_playerController, &PlayerController::positionMoved, this, &EngineHandler::dispatchSeek);
 
+    QObject::connect(&m_engineThread, &QThread::finished, m_engine, &QObject::deleteLater);
     QObject::connect(m_engine, &AudioEngine::trackAboutToFinish, this, [this](const Track& track, uint64_t generation) {
         Q_EMIT trackAboutToFinish(Engine::AboutToFinishContext{.track = track, .generation = generation});
     });
@@ -126,7 +128,7 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
     QObject::connect(m_engine, &AudioEngine::trackCommitted, this, &EngineHandler::handleTrackCommitted);
     QObject::connect(m_engine, &AudioEngine::trackStatusContextChanged, this, &EngineHandler::handleTrackStatus);
     QObject::connect(m_engine, &AudioEngine::nextTrackReadiness, this, &EngineHandler::handleNextTrackReadiness);
-    QObject::connect(m_visualisationService.get(), &VisualisationService::sessionActivityChanged, this, [this]() {
+    QObject::connect(m_visualisationService.get(), &VisualisationService::sessionActivityChanged, this, [this] {
         QMetaObject::invokeMethod(this, &EngineHandler::updateAnalysisRelays, Qt::QueuedConnection);
     });
 
@@ -178,7 +180,7 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
     m_settings->subscribe<Settings::Core::OutputVolume>(this, &EngineHandler::updateVolume);
     m_settings->subscribe<Settings::Core::VolumeControlEnabled>(
         this, [this](bool enabled) { dispatchCommand(&AudioEngine::setVolumeControlEnabled, enabled); });
-    const auto updateAutomaticResampling = [this]() {
+    const auto updateAutomaticResampling = [this] {
         dispatchCommand(&AudioEngine::setAutomaticResampling,
                         m_settings->value<Settings::Core::Internal::OutputAutoResample>(),
                         m_settings->value<Settings::Core::Internal::OutputResamplerPreference>());
@@ -192,10 +194,18 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
 
 EngineHandler::~EngineHandler()
 {
+    shutdown();
+}
+
+void EngineHandler::shutdown()
+{
+    if(!m_engine) {
+        return;
+    }
     m_engine->requestBlockingDecoderAbort();
-    m_engine->deleteLater();
     m_engineThread.quit();
     m_engineThread.wait();
+    m_engine = nullptr;
 }
 
 void EngineHandler::connectNotify(const QMetaMethod& signal)
@@ -252,7 +262,7 @@ void EngineHandler::requestArmPreparedCrossfadeTransition(const Engine::Playback
 
     QMetaObject::invokeMethod(
         m_engine,
-        [engine = m_engine, self, item, generation]() {
+        [engine = m_engine, self, item, generation] {
             const bool armed = engine->armPreparedCrossfadeTransition(item, generation);
             if(!self) {
                 return;
@@ -260,7 +270,7 @@ void EngineHandler::requestArmPreparedCrossfadeTransition(const Engine::Playback
 
             QMetaObject::invokeMethod(
                 self,
-                [self, item, generation, armed]() {
+                [self, item, generation, armed] {
                     if(!self) {
                         return;
                     }
@@ -275,7 +285,7 @@ void EngineHandler::requestCommitPreparedCrossfadeTransition(const Engine::Playb
 {
     QMetaObject::invokeMethod(
         m_engine,
-        [engine = m_engine, item, manualChange]() {
+        [engine = m_engine, item, manualChange] {
             if(engine->commitPreparedCrossfadeTransition(item)) {
                 return;
             }
@@ -290,7 +300,7 @@ void EngineHandler::requestArmPreparedGaplessTransition(const Engine::PlaybackIt
 
     QMetaObject::invokeMethod(
         m_engine,
-        [engine = m_engine, self, item, generation]() {
+        [engine = m_engine, self, item, generation] {
             const bool armed = engine->armPreparedGaplessTransition(item, generation);
             if(!self) {
                 return;
@@ -298,7 +308,7 @@ void EngineHandler::requestArmPreparedGaplessTransition(const Engine::PlaybackIt
 
             QMetaObject::invokeMethod(
                 self,
-                [self, item, generation, armed]() {
+                [self, item, generation, armed] {
                     if(!self) {
                         return;
                     }
@@ -313,7 +323,7 @@ void EngineHandler::requestCommitPreparedGaplessTransition(const Engine::Playbac
 {
     QMetaObject::invokeMethod(
         m_engine,
-        [engine = m_engine, item, manualChange]() {
+        [engine = m_engine, item, manualChange] {
             if(engine->commitPreparedGaplessTransition(item)) {
                 return;
             }
@@ -511,7 +521,7 @@ void EngineHandler::handleTrackBoundaryReached(const Track& track, uint64_t gene
 
     const auto delay = std::chrono::milliseconds{
         std::min<uint64_t>(remainingOutputMs, static_cast<uint64_t>(std::numeric_limits<int>::max()))};
-    QTimer::singleShot(delay, this, [this, track, generation]() {
+    QTimer::singleShot(delay, this, [this, track, generation] {
         if(m_pendingBoundaryAdvanceGen != generation || !sameTrackIdentity(m_pendingBoundaryAdvanceTrack, track)
            || !sameTrackIdentity(m_playerController->currentTrack(), track)) {
             return;
@@ -530,6 +540,14 @@ void EngineHandler::tryPendingBoundaryAdvance()
     }
 
     clearPendingBoundaryAdvance();
+    advanceAtNaturalEnd();
+}
+
+void EngineHandler::advanceAtNaturalEnd()
+{
+    if(!m_playerController->abRepeatRange().enabled) {
+        Q_EMIT playbackItemFinished(m_playerController->currentPlaybackItemId());
+    }
     m_playerController->advance(Player::AdvanceReason::NaturalEnd);
 }
 
@@ -623,7 +641,7 @@ void EngineHandler::resumeControllerNaturalEndAdvance(const char* reason)
     }
 
     clearEngineOwnedTransition();
-    m_playerController->advance(Player::AdvanceReason::NaturalEnd);
+    advanceAtNaturalEnd();
 }
 
 void EngineHandler::clearEngineOwnedTransition()
@@ -687,11 +705,12 @@ void EngineHandler::handleTrackCommitted(const Engine::TrackCommitContext& conte
                            makePlaybackItem(context.track, context.itemId))) {
         if(!m_playerController->trackEndAutoTransitionsEnabled()) {
             clearEngineOwnedTransition();
-            m_playerController->advance(Player::AdvanceReason::NaturalEnd);
+            advanceAtNaturalEnd();
             return;
         }
 
         m_playerController->setDecoder(context.decoder);
+        Q_EMIT playbackItemFinished(m_playerController->currentPlaybackItemId());
         m_playerController->commitCurrentTrack(Player::TrackChangeRequest{
             .track        = m_upcomingTrack.track,
             .context      = {.reason = Player::AdvanceReason::NaturalEnd, .userInitiated = false},
@@ -858,7 +877,7 @@ VisualisationService* EngineHandler::visualisationService() const
 
 void EngineHandler::changeOutput(const QString& output)
 {
-    auto loadDefault = [this]() {
+    auto loadDefault = [this] {
         if(m_outputs.empty()) {
             return;
         }
@@ -939,6 +958,7 @@ void EngineHandler::dispatchSeek(uint64_t positionMs)
         .timelineEpoch   = m_positionContextWatermark.timelineEpoch,
     };
 
+    m_pendingSeek = PendingSeek{.requestId = requestId, .itemId = m_playerController->currentPlaybackItemId()};
     dispatchCommand(&AudioEngine::seekWithRequest, positionMs, requestId);
 }
 
@@ -990,24 +1010,20 @@ void EngineHandler::handlePositionContext(uint64_t trackGeneration, uint64_t tim
 
 void EngineHandler::handleSeekApplied(uint64_t positionMs, uint64_t requestId)
 {
-    if(requestId == 0) {
+    if(!m_pendingSeek || m_pendingSeek->requestId != requestId
+       || m_pendingSeek->itemId != m_playerController->currentPlaybackItemId()) {
         return;
     }
 
-    if(m_positionAcceptanceFloor.has_value() && requestId < m_positionAcceptanceFloor->seekRequestId) {
-        return;
-    }
-
-    if(m_positionAcceptanceFloor.has_value() && requestId >= m_positionAcceptanceFloor->seekRequestId) {
-        m_positionAcceptanceFloor.reset();
-    }
-
+    const auto itemId = m_pendingSeek->itemId;
+    clearPositionAcceptanceFloor();
     advancePositionContextWatermark({
         .trackGeneration = m_positionContextWatermark.trackGeneration,
         .seekRequestId   = requestId,
         .timelineEpoch   = m_positionContextWatermark.timelineEpoch,
     });
     updatePosition(positionMs);
+    Q_EMIT seekApplied(itemId, positionMs);
 
     if(hasAutoTrackEndTransitionEnabled() && m_upcomingTrack.track.isValid()) {
         dispatchCommand(&AudioEngine::setUpcomingTrackCandidate,
@@ -1018,6 +1034,7 @@ void EngineHandler::handleSeekApplied(uint64_t positionMs, uint64_t requestId)
 void EngineHandler::clearPositionAcceptanceFloor()
 {
     m_positionAcceptanceFloor.reset();
+    m_pendingSeek.reset();
 }
 
 bool EngineHandler::contextLess(const PositionContext& lhs, const PositionContext& rhs)
@@ -1211,7 +1228,7 @@ void EngineHandler::armPreparedGaplessTransition(const Track& track, uint64_t ge
 
 Engine::PlaybackState EngineHandler::engineState() const
 {
-    return m_engine->playbackState();
+    return m_engine ? m_engine->playbackState() : Engine::PlaybackState::Stopped;
 }
 
 OutputNames EngineHandler::getAllOutputs() const
@@ -1219,7 +1236,7 @@ OutputNames EngineHandler::getAllOutputs() const
     OutputNames outputs;
     outputs.reserve(m_outputs.size());
 
-    for(const auto& [name, output] : m_outputs) {
+    for(const auto& name : m_outputs | std::views::keys) {
         outputs.emplace_back(name);
     }
 
@@ -1233,9 +1250,8 @@ OutputDevices EngineHandler::getOutputDevices(const QString& output) const
         return {};
     }
 
-    if(auto out = m_outputs.at(output)()) {
-        const bool isCurrent
-            = m_engine->playbackState() != Engine::PlaybackState::Stopped && m_currentOutput.name == output;
+    if(const auto out = m_outputs.at(output)()) {
+        const bool isCurrent = engineState() != Engine::PlaybackState::Stopped && m_currentOutput.name == output;
         return out->getAllDevices(isCurrent);
     }
 

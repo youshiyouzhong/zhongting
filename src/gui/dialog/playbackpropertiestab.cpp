@@ -64,15 +64,15 @@ PlaybackPropertiesTab::PlaybackPropertiesTab(MusicLibrary* library, TrackList tr
     layout->addStretch();
     layout->addWidget(reset, 0, Qt::AlignLeft);
 
-    QObject::connect(m_exclusion, &QComboBox::currentIndexChanged, this, [this]() {
+    QObject::connect(m_exclusion, &QComboBox::currentIndexChanged, this, [this] {
         m_exclusionChanged = true;
         Q_EMIT pendingChangesStateChanged();
     });
-    QObject::connect(m_disableCrossfading, &QCheckBox::clicked, this, [this]() {
+    QObject::connect(m_disableCrossfading, &QCheckBox::clicked, this, [this] {
         m_crossfadingChanged = true;
         Q_EMIT pendingChangesStateChanged();
     });
-    QObject::connect(reset, &QPushButton::clicked, this, [this]() {
+    QObject::connect(reset, &QPushButton::clicked, this, [this] {
         m_exclusion->setCurrentIndex(0);
         m_disableCrossfading->setCheckState(Qt::Unchecked);
         m_exclusionChanged   = true;
@@ -83,9 +83,11 @@ PlaybackPropertiesTab::PlaybackPropertiesTab(MusicLibrary* library, TrackList tr
     refreshControls();
 }
 
-void PlaybackPropertiesTab::apply()
+bool PlaybackPropertiesTab::apply()
 {
-    commitPendingChanges();
+    if(!commitPendingChanges()) {
+        return false;
+    }
 
     TrackList changedTracks;
     const TrackList& tracks = m_session ? m_session->workingTracks() : m_tracks;
@@ -100,6 +102,7 @@ void PlaybackPropertiesTab::apply()
         m_library->updateTrackMetadata(changedTracks);
     }
     m_pendingChanges.clear();
+    return true;
 }
 
 void PlaybackPropertiesTab::setSession(PropertiesDialogSession* session)

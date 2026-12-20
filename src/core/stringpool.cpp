@@ -50,7 +50,7 @@ public:
         std::unordered_map<std::vector<StringPool::StringId>, StringPool::StringListRef, ListKeyHash> lists;
     };
 
-    static constexpr auto DomainCount = static_cast<size_t>(StringPool::Domain::ExtraTagKey) + 1;
+    static constexpr auto DomainCount = static_cast<size_t>(StringPool::Domain::TrackNumber) + 1;
 
     [[nodiscard]] Bucket& bucket(StringPool::Domain domain)
     {
@@ -183,6 +183,10 @@ QString StringPool::joined(Domain domain, StringListRef ref, const QString& sepa
 {
     if(ref.isEmpty()) {
         return {};
+    }
+
+    if(ref.size == 1) {
+        return valueAt(domain, ref, 0);
     }
 
     const auto& bucket = p->bucket(domain);

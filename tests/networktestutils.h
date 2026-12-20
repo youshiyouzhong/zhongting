@@ -82,6 +82,14 @@ public:
         setRawHeader(name, value);
     }
 
+    void fail(QNetworkReply::NetworkError error, const QString& message)
+    {
+        setAttribute(QNetworkRequest::HttpStatusCodeAttribute, {});
+        setError(error, message);
+        Q_EMIT errorOccurred(error);
+        emitFinished();
+    }
+
     void setResponseStatus(int status)
     {
         setAttribute(QNetworkRequest::HttpStatusCodeAttribute, status);
@@ -145,7 +153,7 @@ protected:
         auto* reply = new FakeNetworkReply{request, operation, m_finishRepliesOnAbort};
         lastReply   = reply;
         if(onRequest) {
-            QMetaObject::invokeMethod(reply, [reply, respond = onRequest]() { respond(reply); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(reply, [reply, respond = onRequest] { respond(reply); }, Qt::QueuedConnection);
         }
         return reply;
     }

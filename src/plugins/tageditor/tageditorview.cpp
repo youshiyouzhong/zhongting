@@ -82,22 +82,22 @@ void TagEditorView::setupActions()
     m_copyCmd->setDefaultShortcut(QKeySequence::Copy);
     m_copyAction->setVisible(selectionModel()->hasSelection());
     QObject::connect(selectionModel(), &QItemSelectionModel::selectionChanged, this,
-                     [this]() { m_copyAction->setVisible(selectionModel()->hasSelection()); });
+                     [this] { m_copyAction->setVisible(selectionModel()->hasSelection()); });
     QObject::connect(m_copyAction, &QAction::triggered, this, &TagEditorView::copySelection);
 
     m_pasteCmd->setDefaultShortcut(QKeySequence::Paste);
     m_pasteAction->setVisible(selectionModel()->hasSelection());
     m_pasteAction->setEnabled(!QApplication::clipboard()->text().isEmpty());
     QObject::connect(selectionModel(), &QItemSelectionModel::selectionChanged, this,
-                     [this]() { m_pasteAction->setVisible(selectionModel()->hasSelection()); });
+                     [this] { m_pasteAction->setVisible(selectionModel()->hasSelection()); });
     QObject::connect(QApplication::clipboard(), &QClipboard::changed, this,
-                     [this]() { m_pasteAction->setEnabled(!QApplication::clipboard()->text().isEmpty()); });
-    QObject::connect(m_pasteAction, &QAction::triggered, this, [this]() { pasteSelection(false); });
+                     [this] { m_pasteAction->setEnabled(!QApplication::clipboard()->text().isEmpty()); });
+    QObject::connect(m_pasteAction, &QAction::triggered, this, [this] { pasteSelection(false); });
 
     m_pasteFields->setShortcut(Qt::CTRL | Qt::SHIFT | Qt::Key_V);
     QObject::connect(QApplication::clipboard(), &QClipboard::changed, this,
-                     [this]() { m_pasteFields->setEnabled(QApplication::clipboard()->text().contains(" : "_L1)); });
-    QObject::connect(m_pasteFields, &QAction::triggered, this, [this]() { pasteSelection(true); });
+                     [this] { m_pasteFields->setEnabled(QApplication::clipboard()->text().contains(" : "_L1)); });
+    QObject::connect(m_pasteFields, &QAction::triggered, this, [this] { pasteSelection(true); });
     m_pasteFields->setEnabled(QApplication::clipboard()->text().contains(" : "_L1));
 }
 
@@ -147,7 +147,8 @@ void TagEditorView::mouseMoveEvent(QMouseEvent* event)
 {
     if(m_starDelegate) {
         const QModelIndex index = indexAt(event->pos());
-        if(index.isValid() && index.row() == m_ratingRow && index.column() == 1) {
+        if(index.isValid() && index.row() == m_ratingRow && index.column() == 1
+           && index.flags().testFlag(Qt::ItemIsEditable)) {
             ratingHoverIn(index, event->pos());
         }
         else if(m_starDelegate->hoveredIndex().isValid()) {
@@ -157,7 +158,8 @@ void TagEditorView::mouseMoveEvent(QMouseEvent* event)
 
     if(m_heartDelegate) {
         const QModelIndex index = indexAt(event->pos());
-        if(index.isValid() && index.row() == m_lovedRow && index.column() == 1) {
+        if(index.isValid() && index.row() == m_lovedRow && index.column() == 1
+           && index.flags().testFlag(Qt::ItemIsEditable)) {
             lovedHoverIn(index);
         }
         else if(m_heartDelegate->hoveredIndex().isValid()) {
@@ -173,15 +175,18 @@ void TagEditorView::mousePressEvent(QMouseEvent* event)
     const QModelIndex index = indexAt(event->pos());
 
     if(event->button() == Qt::LeftButton) {
-        if(!index.isValid() || index.column() != 1) {
+        if(!index.isValid() || index.column() != 1 || !index.flags().testFlag(Qt::ItemIsEditable)) {
             ExtendableTableView::mousePressEvent(event);
             return;
         }
 
         if(index.data().canConvert<StarRating>()) {
-            auto starRating   = qvariant_cast<StarRating>(index.data());
+            auto starRating = qvariant_cast<StarRating>(index.data());
+            if(starRating.ratingSteps() == 0) {
+                return;
+            }
             const auto rating = StarEditor::ratingAtPosition(
-                event->pos(), m_starDelegate->contentRect(visualRect(index), viewport()), starRating);
+                event->pos(), StarDelegate::contentRect(visualRect(index), viewport()), starRating);
             starRating.setRating(rating);
 
             model()->setData(index, QVariant::fromValue(starRating));
@@ -288,7 +293,7 @@ void TagEditorView::reopenEditor(const QModelIndex& index)
         return;
     }
 
-    QTimer::singleShot(0, this, [this, index]() {
+    QTimer::singleShot(0, this, [this, index] {
         if(state() != EditingState && currentIndex() == index) {
             edit(index);
         }

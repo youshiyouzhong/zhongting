@@ -134,7 +134,7 @@ void ViewMenu::registerDspSettingsActions(DspSettingsRegistry* registry, DspSett
     auto* viewMenu = m_actionManager->actionContainer(Constants::Menus::View);
 
     QObject::connect(viewMenu->menu(), &QMenu::aboutToShow, this,
-                     [this, controller]() { refreshDspSettingsActions(controller); });
+                     [this, controller] { refreshDspSettingsActions(controller); });
 
     const QStringList viewCategory{tr("View"), tr("DSP")};
 
@@ -157,7 +157,7 @@ void ViewMenu::registerDspSettingsActions(DspSettingsRegistry* registry, DspSett
         command->setCategories(viewCategory);
 
         QObject::connect(action, &QAction::triggered, this,
-                         [controller, dspId]() { controller->showDialog(dspId, Utils::getMainWindow()); });
+                         [controller, dspId] { controller->showDialog(dspId, Utils::getMainWindow()); });
 
         m_registeredDspActions.insert(dspId);
         m_dspActions.emplace(dspId, command);

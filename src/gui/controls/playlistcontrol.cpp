@@ -61,8 +61,8 @@ PlaylistControl::PlaylistControl(PlayerController* playerController, SettingsMan
 
     QObject::connect(playerController, &PlayerController::playModeChanged, this, &PlaylistControl::setMode);
 
-    settings->subscribe<Settings::Gui::IconTheme>(this, [this]() { setMode(m_playerController->playMode()); });
-    settings->subscribe<Settings::Gui::ResolvedAppStyle>(this, [this]() { setMode(m_playerController->playMode()); });
+    settings->subscribe<Settings::Gui::IconTheme>(this, [this] { setMode(m_playerController->playMode()); });
+    settings->subscribe<Settings::Gui::ResolvedAppStyle>(this, [this] { setMode(m_playerController->playMode()); });
 }
 
 QString PlaylistControl::name() const

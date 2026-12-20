@@ -155,7 +155,7 @@ QueueViewerModel::QueueViewerModel(CoverRepository* coverRepository, PlayerContr
     m_settings->subscribe<Settings::Gui::RatingEmptyStarSymbol>(this, [this](const QString&) { regenerateTitles(); });
 
     QObject::connect(m_scriptSubscription, &ScriptSubscription::changed, this, &QueueViewerModel::regenerateTitles);
-    QObject::connect(m_playerController, &PlayerController::stopAfterQueueItemChanged, this, [this]() {
+    QObject::connect(m_playerController, &PlayerController::stopAfterQueueItemChanged, this, [this] {
         const int rows = rowCount({});
         if(rows > 0) {
             Q_EMIT dataChanged(index(0, 0, {}), index(rows - 1, 0, {}), {Qt::DecorationRole});
@@ -368,14 +368,14 @@ void QueueViewerModel::reset(const PlaybackQueue& queue)
 
     const int queueTotal        = static_cast<int>(m_visibleQueueIndexes.size());
     const int currentQueueIndex = queue.currentIndex();
-    auto context                = m_scriptContext->playbackContext();
+    auto context                = m_scriptContext->playbackSnapshot();
     const ScriptEvaluationOptions options{.escapeRichText = true, .ratingSymbols = Gui::ratingStarSymbols(*m_settings)};
 
     for(const int queueIndex : m_visibleQueueIndexes) {
         const auto& queueItem = queue.items()[queueIndex];
         const auto& track     = queueItem.track;
         auto* item            = m_trackItems.emplace_back(std::make_unique<QueueViewerItem>(track, queueItem.id)).get();
-        setQueueScriptData(context, track, queueIndexesFor(m_queueIndexes, track), queueTotal,
+        setQueueScriptData(context.data, track, queueIndexesFor(m_queueIndexes, track), queueTotal,
                            queueItemState(queue, queueItem.id, queueIndex, currentQueueIndex));
         item->generateTitle(&m_scriptParser, &m_scriptFormatter, m_displayScript, context.context(), options);
         rootItem()->appendChild(item);
@@ -574,7 +574,7 @@ void QueueViewerModel::regenerateTitles(const ScriptChanges& changes)
         items.emplace(item->row(), item);
     };
 
-    const auto addAll = [this, &addItem]() {
+    const auto addAll = [this, &addItem] {
         for(const auto& item : m_trackItems) {
             addItem(item.get());
         }
@@ -623,7 +623,7 @@ void QueueViewerModel::regenerateTitles(const ScriptChanges& changes)
     const auto& queue           = m_playerController->playbackQueue();
     const int currentQueueIndex = queue.currentIndex();
     const int queueTotal        = static_cast<int>(m_trackItems.size());
-    auto context                = m_scriptContext->playbackContext();
+    auto context                = m_scriptContext->playbackSnapshot();
     const ScriptEvaluationOptions options{.escapeRichText = true, .ratingSymbols = Gui::ratingStarSymbols(*m_settings)};
 
     for(const auto& [row, item] : items) {
@@ -632,7 +632,7 @@ void QueueViewerModel::regenerateTitles(const ScriptChanges& changes)
         const auto state     = item == m_currentTrackItem.get()
                                  ? ScriptQueueItemState::Current
                                  : queueItemState(queue, item->queueItemId(), queueIndex, currentQueueIndex);
-        setQueueScriptData(context, track, queueIndexesFor(m_queueIndexes, track), queueTotal, state);
+        setQueueScriptData(context.data, track, queueIndexesFor(m_queueIndexes, track), queueTotal, state);
 
         if(item->generateTitle(&m_scriptParser, &m_scriptFormatter, m_displayScript, context.context(), options)) {
             const auto modelIndex = indexOfItem(item);
@@ -729,9 +729,9 @@ std::unique_ptr<QueueViewerItem> QueueViewerModel::makeCurrentTrackItem()
 {
     const int queueTotal    = m_playerController->playbackQueue().trackCount();
     const auto currentTrack = m_playerController->currentPlaylistTrack();
-    auto context            = m_scriptContext->playbackContext();
+    auto context            = m_scriptContext->playbackSnapshot();
     const ScriptEvaluationOptions options{.escapeRichText = true, .ratingSymbols = Gui::ratingStarSymbols(*m_settings)};
-    setQueueScriptData(context, currentTrack, queueIndexesFor(m_queueIndexes, currentTrack), queueTotal,
+    setQueueScriptData(context.data, currentTrack, queueIndexesFor(m_queueIndexes, currentTrack), queueTotal,
                        ScriptQueueItemState::Current);
 
     auto currentTrackItem = std::make_unique<QueueViewerItem>(currentTrack);

@@ -66,6 +66,7 @@
 #include <QActionGroup>
 #include <QComboBox>
 #include <QDialog>
+#include <QDir>
 #include <QFileInfo>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -78,6 +79,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <set>
 #include <stack>
 
 using namespace Qt::StringLiterals;
@@ -281,22 +283,22 @@ LibraryTreeWidget::LibraryTreeWidget(ActionManager* actionManager, PlaylistContr
     m_addToQueueAction->setEnabled(false);
     m_actionManager->registerAction(m_addToQueueAction, Constants::Actions::AddToQueue, actionContext);
     QObject::connect(m_addToQueueAction, &QAction::triggered, this,
-                     [this]() { queueSelectedTracks(TrackAction::AddToQueue); });
+                     [this] { queueSelectedTracks(TrackAction::AddToQueue); });
 
     m_queueNextAction->setEnabled(false);
     m_actionManager->registerAction(m_queueNextAction, Constants::Actions::QueueNext, actionContext);
     QObject::connect(m_queueNextAction, &QAction::triggered, this,
-                     [this]() { queueSelectedTracks(TrackAction::QueueNext); });
+                     [this] { queueSelectedTracks(TrackAction::QueueNext); });
 
     m_sendToQueueAction->setStatusTip(tr("Replace the playback queue with the selected tracks"));
     m_sendToQueueAction->setEnabled(false);
     m_actionManager->registerAction(m_sendToQueueAction, Constants::Actions::SendToQueue, actionContext);
     QObject::connect(m_sendToQueueAction, &QAction::triggered, this,
-                     [this]() { queueSelectedTracks(TrackAction::SendToQueue); });
+                     [this] { queueSelectedTracks(TrackAction::SendToQueue); });
 
     m_removeFromQueueAction->setVisible(false);
     m_actionManager->registerAction(m_removeFromQueueAction, Constants::Actions::RemoveFromQueue, actionContext);
-    QObject::connect(m_removeFromQueueAction, &QAction::triggered, this, [this]() { dequeueSelectedTracks(); });
+    QObject::connect(m_removeFromQueueAction, &QAction::triggered, this, [this] { dequeueSelectedTracks(); });
 
     setObjectName(LibraryTreeWidget::name());
     setFeature(FyWidget::Search);
@@ -508,7 +510,8 @@ void LibraryTreeWidget::enableIntegratedControls(SearchController* searchControl
     m_config.showControls      = defaultConfig().showControls;
 
     m_groupSelector = new QComboBox(this);
-    m_searchBar     = new SearchWidget(searchController, m_playlistController, m_library, m_settings, this);
+    m_searchBar
+        = new SearchWidget(searchController, m_playlistController, m_library, m_libraryManager, m_settings, this);
     m_searchBar->setSearchTarget(this);
 
     m_controlsLayout = new QHBoxLayout();
@@ -540,7 +543,7 @@ void LibraryTreeWidget::enableIntegratedControls(SearchController* searchControl
     auto* focusSearch = new QAction(tr("Focus search"), this);
     focusSearch->setStatusTip(tr("Focus the integrated search bar"));
     m_actionManager->registerAction(focusSearch, Constants::Actions::SearchPlaylist, actionContext);
-    QObject::connect(focusSearch, &QAction::triggered, this, [this]() {
+    QObject::connect(focusSearch, &QAction::triggered, this, [this] {
         if(!m_config.showControls) {
             auto config{m_config};
             config.showControls = true;
@@ -837,7 +840,7 @@ void LibraryTreeWidget::openConfigDialog()
 
 void LibraryTreeWidget::setupConnections()
 {
-    const auto resetModel = [this]() {
+    const auto resetModel = [this] {
         if(m_pendingResetState.isEmpty()) {
             m_pendingResetState = saveState();
         }
@@ -856,9 +859,9 @@ void LibraryTreeWidget::setupConnections()
                                                        Q_ARG(QModelIndex, {}));
                          }
                      });
-    QObject::connect(m_model, &LibraryTreeModel::modelLoaded, this, [this]() { restoreState(m_pendingState); });
+    QObject::connect(m_model, &LibraryTreeModel::modelLoaded, this, [this] { restoreState(m_pendingState); });
     QObject::connect(m_model, &LibraryTreeModel::modelResetFinished, this,
-                     [this]() { restoreState(std::exchange(m_pendingResetState, {}), true); });
+                     [this] { restoreState(std::exchange(m_pendingResetState, {}), true); });
 
     QObject::connect(m_libraryTree, &LibraryTreeView::doubleClicked, this,
                      [this](const QModelIndex& index) { handleDoubleClick(index); });
@@ -884,35 +887,35 @@ void LibraryTreeWidget::setupConnections()
                          }
                      });
 
-    QObject::connect(m_library, &MusicLibrary::tracksLoaded, this, [this]() {
-        if(!m_library->hasActiveLibraryFilters()) {
+    QObject::connect(m_library, &MusicLibrary::tracksLoaded, this, [this] {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             reset();
         }
     });
     QObject::connect(m_library, &MusicLibrary::tracksAdded, this, [this](const TrackList& tracks) {
-        if(!m_library->hasActiveLibraryFilters()) {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             handleTracksAdded(tracks);
         }
     });
     QObject::connect(m_library, &MusicLibrary::tracksScanned, m_model,
                      [this](int /*id*/, const TrackList& tracks) { handleTracksAdded(tracks); });
     QObject::connect(m_library, &MusicLibrary::tracksMetadataChanged, this, [this](const TrackList& tracks) {
-        if(!m_library->hasActiveLibraryFilters()) {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             handleTracksUpdated(tracks);
         }
     });
     QObject::connect(m_library, &MusicLibrary::tracksUpdated, this, [this](const TrackList& tracks) {
-        if(!m_library->hasActiveLibraryFilters()) {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             m_model->refreshTracks(tracks);
         }
     });
     QObject::connect(m_library, &MusicLibrary::tracksDeleted, this, [this](const TrackList& tracks) {
-        if(!m_library->hasActiveLibraryFilters()) {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             m_model->removeTracks(tracks);
         }
     });
-    QObject::connect(m_library, &MusicLibrary::tracksSorted, this, [this]() {
-        if(!m_library->hasActiveLibraryFilters()) {
+    QObject::connect(m_library, &MusicLibrary::tracksSorted, this, [this] {
+        if(!m_library->hasActiveLibraryRestrictions()) {
             reset();
         }
     });
@@ -946,7 +949,7 @@ void LibraryTreeWidget::setupConnections()
             }
         });
 
-    m_settings->subscribe<Settings::Core::UseVariousForCompilations>(this, [this]() { reset(); });
+    m_settings->subscribe<Settings::Core::UseVariousForCompilations>(this, [this] { reset(); });
 
     m_settings->subscribe<Settings::Gui::RatingFullStarSymbol>(this, resetModel);
     m_settings->subscribe<Settings::Gui::RatingHalfStarSymbol>(this, resetModel);
@@ -1093,7 +1096,7 @@ void LibraryTreeWidget::addGroupMenu(QMenu* parent)
         }
 
         auto* switchGroup = new QAction(group.name, groupMenu);
-        QObject::connect(switchGroup, &QAction::triggered, this, [this, group]() { changeGrouping(group); });
+        QObject::connect(switchGroup, &QAction::triggered, this, [this, group] { changeGrouping(group); });
         switchGroup->setCheckable(true);
         switchGroup->setChecked(m_grouping.id == group.id);
         groupMenu->addAction(switchGroup);
@@ -1103,7 +1106,7 @@ void LibraryTreeWidget::addGroupMenu(QMenu* parent)
     groupMenu->addSeparator();
 
     auto* manageGroupings = new QAction(tr("Manage groupings…"), groupMenu);
-    QObject::connect(manageGroupings, &QAction::triggered, this, [this]() {
+    QObject::connect(manageGroupings, &QAction::triggered, this, [this] {
         auto* dialog = new LibraryTreeGroupEditorDialog(m_groupsRegistry, this);
         dialog->open();
     });
@@ -1111,44 +1114,54 @@ void LibraryTreeWidget::addGroupMenu(QMenu* parent)
 
     parent->addMenu(groupMenu);
 }
+
 void LibraryTreeWidget::addOpenMenu(QMenu* menu)
 {
-    const auto selected = m_libraryTree->selectionModel()->selectedRows();
-    if(selected.size() != 1) {
+    // Only the Folder Structure grouping maps tree nodes to directories
+    if(m_grouping.id != 2) {
         return;
     }
 
-    if(m_grouping.id != 2) {
-        // Only add if in folder structure view
+    const auto selected = m_libraryTree->selectionModel()->selectedRows();
+    if(selected.size() != 1 || selected.front().data(LibraryTreeItem::Level).toInt() == -1) {
         return;
     }
+
+    QStringList parts;
+    for(auto index = selected.front(); index.isValid(); index = index.parent()) {
+        parts.prepend(index.data().toString());
+    }
+    const QString relativePath = parts.join(u'/');
+
+    std::set<int> libraries;
+    std::set<QString> folders;
 
     const auto tracks = selected.front().data(LibraryTreeItem::Tracks).value<TrackList>();
-    if(tracks.empty()) {
+    for(const auto& track : tracks) {
+        if(track.isRemote() || track.isVirtual() || !libraries.insert(track.libraryId()).second) {
+            continue;
+        }
+
+        const auto library = m_library->libraryInfo(track.libraryId());
+        if(!library || library->path.isEmpty()) {
+            continue;
+        }
+
+        const QFileInfo folder{QDir{library->path}, relativePath};
+        if(folder.isDir()) {
+            folders.insert(folder.absoluteFilePath());
+        }
+    }
+
+    if(folders.empty()) {
         return;
     }
 
-    const auto libId   = tracks.front().libraryId();
-    const auto library = m_library->libraryInfo(libId);
-    if(!library) {
-        return;
-    }
-
-    QString dir{library->path};
-    QStringList parentDirs;
-
-    QModelIndex index{selected.front()};
-    while(index.isValid()) {
-        parentDirs.prepend(index.data().toString());
-        index = index.parent();
-    }
-
-    dir += "/"_L1 + parentDirs.join(u'/');
-    const QFileInfo info{dir};
-    if(info.exists() && info.isDir()) {
-        auto* openFolder = new QAction(tr("Open folder"), this);
-        QObject::connect(openFolder, &QAction::triggered, this, [dir]() { Utils::File::openDirectory(dir); });
-        menu->addAction(openFolder);
+    const QString title = tr("Open folder");
+    auto* target        = folders.size() == 1 ? menu : menu->addMenu(title);
+    for(const auto& folder : folders) {
+        const QString label = folders.size() == 1 ? title : QDir::toNativeSeparators(folder).replace(u'&', "&&"_L1);
+        target->addAction(label, [folder] { Utils::File::openDirectory(folder); });
     }
 }
 
@@ -1304,9 +1317,9 @@ void LibraryTreeWidget::refreshSearch()
         return;
     }
 
-    Utils::asyncExec([search = m_currentSearch, tracks]() {
+    Utils::asyncExec([search = m_currentSearch, tracks, libraries = m_libraryManager->allLibraries()] {
         TrackQueryFilter filter;
-        return filter.filter(search, tracks);
+        return filter.filter(search, tracks, ScriptContext{.libraries = &libraries});
     }).then(this, [this, search = m_currentSearch, revision](const TrackList& filteredTracks) {
         if(m_currentSearch != search || m_searchRevision != revision) {
             return;
@@ -1526,15 +1539,15 @@ void LibraryTreeWidget::handleMiddleClick(const QModelIndex& index) const
 
 void LibraryTreeWidget::handleTracksAdded(const TrackList& tracks)
 {
-    if(tracks.empty() || m_library->hasActiveLibraryFilters()) {
+    if(tracks.empty() || m_library->hasActiveLibraryRestrictions()) {
         return;
     }
 
     if(!m_currentSearch.isEmpty()) {
         const uint64_t revision{m_searchRevision};
-        Utils::asyncExec([search = m_currentSearch, tracks]() {
+        Utils::asyncExec([search = m_currentSearch, tracks, libraries = m_libraryManager->allLibraries()] {
             TrackQueryFilter filter;
-            return filter.filter(search, tracks);
+            return filter.filter(search, tracks, ScriptContext{.libraries = &libraries});
         }).then(this, [this, search = m_currentSearch, revision](const TrackList& filteredTracks) {
             if(m_currentSearch != search || m_searchRevision != revision) {
                 return;
@@ -1550,7 +1563,7 @@ void LibraryTreeWidget::handleTracksAdded(const TrackList& tracks)
 
 void LibraryTreeWidget::handleTracksUpdated(const TrackList& tracks)
 {
-    if(tracks.empty() || m_library->hasActiveLibraryFilters()) {
+    if(tracks.empty() || m_library->hasActiveLibraryRestrictions()) {
         return;
     }
 
@@ -1600,8 +1613,7 @@ void LibraryTreeWidget::handleTracksUpdated(const TrackList& tracks)
 
     QObject::connect(
         m_model, &LibraryTreeModel::modelUpdated, this,
-        [this, expandedKeys, selectedKeys]() { restoreSelection(expandedKeys, selectedKeys); },
-        Qt::SingleShotConnection);
+        [this, expandedKeys, selectedKeys] { restoreSelection(expandedKeys, selectedKeys); }, Qt::SingleShotConnection);
 
     m_model->updateTracks(tracks);
 }
@@ -1677,7 +1689,7 @@ void LibraryTreeWidget::restoreIndexState(const QByteArray& topKey, const std::v
     if(std::cmp_greater_equal(currentIndex, keys.size())) {
         QMetaObject::invokeMethod(
             m_libraryTree,
-            [this, topKey]() {
+            [this, topKey] {
                 if(const QModelIndex topIndex = m_model->indexForKey(topKey); topIndex.isValid()) {
                     m_libraryTree->scrollTo(m_sortProxy->mapFromSource(topIndex), QAbstractItemView::PositionAtTop);
                 }
@@ -1694,7 +1706,7 @@ void LibraryTreeWidget::restoreIndexState(const QByteArray& topKey, const std::v
         m_model->ensureChildrenAvailable(index);
         m_libraryTree->expand(m_sortProxy->mapFromSource(index));
         QMetaObject::invokeMethod(
-            m_libraryTree, [this, topKey, keys, currentIndex]() { restoreIndexState(topKey, keys, currentIndex + 1); },
+            m_libraryTree, [this, topKey, keys, currentIndex] { restoreIndexState(topKey, keys, currentIndex + 1); },
             Qt::QueuedConnection);
     }
     else {

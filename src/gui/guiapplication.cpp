@@ -300,7 +300,8 @@ GuiApplication::GuiApplication(Application* core)
     , m_themeRegistry{new ThemeRegistry(m_settings, this)}
     , m_styleProvider{new GuiStyleProvider(m_settings, this)}
     , m_advancedSettingsRegistry{std::make_unique<AdvancedSettingsRegistry>(m_settings)}
-    , m_coverRepository{new CoverRepository(m_core->audioLoader(), m_core->remoteIoService(), m_settings, this)}
+    , m_coverRepository{new CoverRepository(m_core->audioLoader(), m_core->remoteIoService(),
+                                            m_core->libraryManager()->sourceRegistry(), m_settings, this)}
     , m_artworkPaletteController{new ArtworkPaletteController(m_coverRepository, m_playerController, m_settings, this)}
     , m_guiPluginContext{m_actionManager,
                          m_layoutProvider.get(),
@@ -359,13 +360,13 @@ GuiApplication::GuiApplication(Application* core)
 
     m_editableLayout->setToolbarManager(m_mainWindow->toolbarManager());
 
-    QObject::connect(m_settings->settingsDialog(), &SettingsDialogController::opening, this, [this]() {
+    QObject::connect(m_settings->settingsDialog(), &SettingsDialogController::opening, this, [this] {
         const bool isLayoutEditing = m_settings->value<Settings::Gui::LayoutEditing>();
         // Layout editing mode overrides the global action context, so disable it until the dialog closes
         m_settings->set<Settings::Gui::LayoutEditing>(false);
         QObject::connect(
             m_settings->settingsDialog(), &SettingsDialogController::closing, this,
-            [this, isLayoutEditing]() { m_settings->set<Settings::Gui::LayoutEditing>(isLayoutEditing); },
+            [this, isLayoutEditing] { m_settings->set<Settings::Gui::LayoutEditing>(isLayoutEditing); },
             Qt::SingleShotConnection);
     });
 }
@@ -456,7 +457,7 @@ void GuiApplication::openFiles(const QList<QUrl>& files, FileOpenAction action)
 
     QObject::connect(
         m_playlistController.get(), &PlaylistController::playlistsLoaded, this,
-        [this, files, action]() { openFilesNow(files, action); }, Qt::SingleShotConnection);
+        [this, files, action] { openFilesNow(files, action); }, Qt::SingleShotConnection);
 }
 
 void GuiApplication::executeCommand(const QString& commandId) const
@@ -476,7 +477,7 @@ void GuiApplication::savePlaylist(const UId& playlistId) const
 {
     // Let QMenu finish activating the action before opening a native dialog (QTBUG-106718)
     QMetaObject::invokeMethod(
-        m_mainWindow.get(), [this, playlistId]() { savePlaylistToFile(m_playlistHandler->playlistById(playlistId)); },
+        m_mainWindow.get(), [this, playlistId] { savePlaylistToFile(m_playlistHandler->playlistById(playlistId)); },
         Qt::QueuedConnection);
 }
 
@@ -543,7 +544,7 @@ void GuiApplication::createNewAutoPlaylist(std::function<void(Playlist*)> onFini
         }
     };
     QObject::connect(dialog, &AutoPlaylistDialog::playlistCreated, dialog, finish);
-    QObject::connect(dialog, &QDialog::finished, dialog, [finish]() { finish(nullptr); });
+    QObject::connect(dialog, &QDialog::finished, dialog, [finish] { finish(nullptr); });
 }
 
 void GuiApplication::editAutoPlaylist(const UId& playlistId)
@@ -574,7 +575,7 @@ void GuiApplication::searchForArtwork(const TrackList& tracks, Track::Cover type
     const QString album  = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkAlbumField>(), track);
     const QString title{u"%title%"_s};
 
-    const auto finishSearch = [artworkFinder]() {
+    const auto finishSearch = [artworkFinder] {
         artworkFinder->disconnect();
         artworkFinder->deleteLater();
         StatusEvent::post(tr("Artwork search finished"));
@@ -619,7 +620,7 @@ void GuiApplication::searchForArtwork(const TrackList& tracks, Track::Cover type
             }
         });
 
-    QObject::connect(artworkFinder, &ArtworkFinder::searchFinished, this, [finishSearch]() { finishSearch(); });
+    QObject::connect(artworkFinder, &ArtworkFinder::searchFinished, this, [finishSearch] { finishSearch(); });
 
     artworkFinder->findArtwork(Track::Cover::Front, artist, album, title);
 }
@@ -871,13 +872,13 @@ void GuiApplication::initialise()
     m_mainWindow->setCentralWidget(m_editableLayout.get());
     m_searchController->loadWidgets();
 
-    const auto openMainWindow = [this]() {
+    const auto openMainWindow = [this] {
         m_mainWindow->open();
         Q_EMIT startupFinished();
         if(m_settings->value<Settings::Core::FirstRun>()) {
             QMetaObject::invokeMethod(this, &GuiApplication::showQuickSetup, Qt::QueuedConnection);
         }
-        QMetaObject::invokeMethod(m_mainWindow.get(), [this]() { checkTracksNeedUpdate(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(m_mainWindow.get(), [this] { checkTracksNeedUpdate(); }, Qt::QueuedConnection);
     };
 
     if(m_core->libraryManager()->hasLibrary() && m_core->library()->isEmpty()
@@ -893,6 +894,8 @@ void GuiApplication::initialise()
 
 void GuiApplication::setupConnections()
 {
+    QObject::connect(m_library, &MusicLibrary::sourceWriteFailed, this,
+                     [](const QString& message) { StatusEvent::post(message); });
     QObject::connect(m_library, &MusicLibrary::tracksMetadataChanged, this, &GuiApplication::removeExpiredCovers);
     QObject::connect(m_library, &MusicLibrary::tracksMetadataChanged, m_selectionController.get(),
                      &TrackSelectionController::tracksUpdated);
@@ -905,7 +908,7 @@ void GuiApplication::setupConnections()
     m_titleSubscription = m_core->scriptContextService()->subscribe(this);
     QObject::connect(m_titleSubscription, &ScriptSubscription::changed, this, &GuiApplication::updateWindowTitle);
 
-    const auto refreshTitle = [this]() {
+    const auto refreshTitle = [this] {
         m_titleSubscription->refresh();
     };
     QObject::connect(m_playerController, &PlayerController::playStateChanged, this, refreshTitle);
@@ -943,7 +946,7 @@ void GuiApplication::setupConnections()
     QObject::connect(m_selectionController.get(), &TrackSelectionController::requestArtworkRemoval, this,
                      &GuiApplication::removeAllArtwork);
     QObject::connect(m_fileMenu, &FileMenu::requestNewPlaylist, this, &GuiApplication::createNewPlaylist);
-    QObject::connect(m_fileMenu, &FileMenu::requestNewAutoPlaylist, this, [this]() { createNewAutoPlaylist(); });
+    QObject::connect(m_fileMenu, &FileMenu::requestNewAutoPlaylist, this, [this] { createNewAutoPlaylist(); });
     QObject::connect(m_fileMenu, &FileMenu::requestExit, this, &GuiApplication::close);
     QObject::connect(m_fileMenu, &FileMenu::requestAddFiles, this, &GuiApplication::addFiles);
     QObject::connect(m_fileMenu, &FileMenu::requestAddFolders, this, &GuiApplication::addFolders);
@@ -961,13 +964,13 @@ void GuiApplication::setupConnections()
     QObject::connect(m_viewMenu, &ViewMenu::openFullScreenPlayer, this, &GuiApplication::showFullScreenPlayer);
     QObject::connect(m_viewMenu, &ViewMenu::openLibraryTree, m_widgets, &Widgets::showLibraryTree);
     QObject::connect(m_viewMenu, &ViewMenu::focusSearchBar, this, &GuiApplication::focusSearchBar);
-    QObject::connect(m_viewMenu, &ViewMenu::openLog, this, [this]() {
+    QObject::connect(m_viewMenu, &ViewMenu::openLog, this, [this] {
         m_logWidget->show();
         m_logWidget->raise();
         m_logWidget->activateWindow();
     });
     QObject::connect(m_viewMenu, &ViewMenu::openScriptEditor, this, &GuiApplication::showScriptEditor);
-    QObject::connect(m_viewMenu, &ViewMenu::showNowPlaying, this, [this]() {
+    QObject::connect(m_viewMenu, &ViewMenu::showNowPlaying, this, [this] {
         if(auto* activePlaylist = m_playlistHandler->activePlaylist()) {
             m_playlistController->uiController()->showNowPlaying();
             m_playlistController->changeCurrentPlaylist(activePlaylist);
@@ -982,9 +985,9 @@ void GuiApplication::setupConnections()
         m_editableLayout->changeLayout(FyLayout{layout.value("Name"_L1).toString(), layout});
     });
     QObject::connect(m_layoutMenu, &LayoutMenu::importLayout, this,
-                     [this]() { m_layoutProvider->importLayout(m_mainWindow.get()); });
+                     [this] { m_layoutProvider->importLayout(m_mainWindow.get()); });
     QObject::connect(m_layoutMenu, &LayoutMenu::exportLayout, this,
-                     [this]() { m_editableLayout->exportLayout(m_editableLayout.get()); });
+                     [this] { m_editableLayout->exportLayout(m_editableLayout.get()); });
 
     QObject::connect(m_layoutProvider.get(), &LayoutProvider::requestChangeLayout, m_editableLayout.get(),
                      &EditableLayout::changeLayout);
@@ -997,8 +1000,8 @@ void GuiApplication::setupConnections()
 
     QObject::connect(
         this, &GuiApplication::startupFinished, m_mainWindow.get(),
-        [this]() {
-            AccountStorage::keychainUnavailable().then(m_mainWindow.get(), [this]() {
+        [this] {
+            AccountStorage::keychainUnavailable().then(m_mainWindow.get(), [this] {
                 auto* warning = new QMessageBox(QMessageBox::Warning, tr("System keychain unavailable"),
                                                 tr("fooyin cannot access the system keychain."), QMessageBox::Ok,
                                                 m_mainWindow.get());
@@ -1020,14 +1023,14 @@ void GuiApplication::setupConnections()
     m_settings->subscribe<Settings::Gui::SettingsSearchBarPosition>(this, updateSettingsSearchBar);
     updateSettingsSearchBar(m_settings->value<Settings::Gui::SettingsSearchBarPosition>());
 
-    m_settings->subscribe<Settings::Gui::IconTheme>(this, [this]() {
+    m_settings->subscribe<Settings::Gui::IconTheme>(this, [this] {
         setIconTheme();
         QPixmapCache::clear();
         refreshThemeIcons();
     });
     m_settings->subscribe<Settings::Gui::ApplicationIcon>(this, &GuiApplication::updateApplicationIcon);
     m_settings->subscribe<Settings::Gui::CustomApplicationIcon>(this, &GuiApplication::updateApplicationIcon);
-    m_settings->subscribe<Settings::Gui::CustomTheme>(this, [this]() {
+    m_settings->subscribe<Settings::Gui::CustomTheme>(this, [this] {
         const auto theme      = m_settings->value<Settings::Gui::CustomTheme>().value<FyTheme>();
         const auto appearance = resolveThemeAppearance(theme.appearance).value_or(ThemeAppearance{});
         if(const auto* style = qobject_cast<const FooyinStyle*>(QApplication::style());
@@ -1040,7 +1043,7 @@ void GuiApplication::setupConnections()
             m_settings->refresh<Settings::Gui::IconTheme>();
         }
     });
-    m_settings->subscribe<Settings::Gui::DarkMode>(this, [this]() {
+    m_settings->subscribe<Settings::Gui::DarkMode>(this, [this] {
         updateColourScheme();
         scheduleThemeUpdate(true);
         if(setIconTheme()) {
@@ -1048,7 +1051,7 @@ void GuiApplication::setupConnections()
             m_settings->refresh<Settings::Gui::IconTheme>();
         }
     });
-    m_settings->subscribe<Settings::Gui::Style>(this, [this]() {
+    m_settings->subscribe<Settings::Gui::Style>(this, [this] {
         setStyle();
         updateColourScheme();
         scheduleThemeUpdate(true);
@@ -1070,7 +1073,7 @@ void GuiApplication::setupConnections()
 void GuiApplication::initialisePlugins()
 {
     if(m_core->pluginManager()->allPluginInfo().empty()) {
-        QMetaObject::invokeMethod(this, [this]() { showPluginsNotFoundMessage(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this] { showPluginsNotFoundMessage(); }, Qt::QueuedConnection);
         return;
     }
 
@@ -1186,7 +1189,7 @@ void GuiApplication::updateWindowTitle()
         return;
     }
 
-    const auto data = m_core->scriptContextService()->playbackContext(m_playlistHandler->activePlaylist());
+    const auto data = m_core->scriptContextService()->playbackSnapshot(m_playlistHandler->activePlaylist());
     const ScriptEvaluationOptions options{.trackListContextPolicy = TrackListContextPolicy::Fallback,
                                           .ratingSymbols          = Gui::ratingStarSymbols(*m_settings)};
     const QString title = m_scriptParser.evaluate(script, currentTrack, data.context(), options);
@@ -1273,7 +1276,7 @@ void GuiApplication::registerActions()
     auto* showMainMenuCmd = m_actionManager->registerAction(showMainMenu, Constants::Actions::ShowMainMenu);
     showMainMenuCmd->setCategories({tr("View")});
     showMainMenuCmd->setDescription(tr("Show Main Menu"));
-    QObject::connect(showMainMenu, &QAction::triggered, m_mainWindow.get(), [this]() {
+    QObject::connect(showMainMenu, &QAction::triggered, m_mainWindow.get(), [this] {
         const auto* invocation = ScriptCommandHandler::currentInvocation();
         m_mainWindow->showHiddenMenu(nullptr, invocation ? invocation->sourceWidget : nullptr);
     });
@@ -1290,23 +1293,23 @@ void GuiApplication::registerActions()
     auto* volumeUpCmd = m_actionManager->registerAction(volumeUp, Constants::Actions::VolumeUp);
     volumeUpCmd->setCategories(volumeCategory);
     QObject::connect(volumeUp, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { changeVolume(m_settings->value<Settings::Gui::VolumeStep>()); });
+                     [this] { changeVolume(m_settings->value<Settings::Gui::VolumeStep>()); });
 
     auto* volumeDown = new QAction(tr("Volume down"), m_mainWindow.get());
     Gui::setThemeIcon(volumeDown, Constants::Icons::VolumeLow);
     auto* volumeDownCmd = m_actionManager->registerAction(volumeDown, Constants::Actions::VolumeDown);
     volumeDownCmd->setCategories(volumeCategory);
     QObject::connect(volumeDown, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { changeVolume(-m_settings->value<Settings::Gui::VolumeStep>()); });
+                     [this] { changeVolume(-m_settings->value<Settings::Gui::VolumeStep>()); });
 
     auto* muteAction = new QAction(tr("Mute"), m_mainWindow.get());
     Gui::setThemeIcon(muteAction, Constants::Icons::VolumeMute);
     muteAction->setCheckable(true);
     auto* muteCmd = m_actionManager->registerAction(muteAction, Constants::Actions::Mute);
     muteCmd->setCategories(volumeCategory);
-    QObject::connect(muteAction, &QAction::triggered, m_mainWindow.get(), [this]() { mute(); });
+    QObject::connect(muteAction, &QAction::triggered, m_mainWindow.get(), [this] { mute(); });
 
-    const auto updateVolumeActions = [this, volumeUp, volumeDown, muteAction]() {
+    const auto updateVolumeActions = [this, volumeUp, volumeDown, muteAction] {
         const bool enabled = m_settings->value<Settings::Core::VolumeControlEnabled>();
         volumeUp->setEnabled(enabled);
         volumeDown->setEnabled(enabled);
@@ -1324,9 +1327,9 @@ void GuiApplication::registerActions()
     clearPlaylistCmd->setCategories({tr("Playlist")});
     clearPlaylistCmd->setAttribute(ProxyAction::UpdateText);
     QObject::connect(clearPlaylistAction, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { m_playlistController->clearCurrentPlaylist(); });
+                     [this] { m_playlistController->clearCurrentPlaylist(); });
 
-    auto updateClearPlaylistState = [this, clearPlaylistAction]() {
+    auto updateClearPlaylistState = [this, clearPlaylistAction] {
         clearPlaylistAction->setEnabled(m_playlistController->canClearCurrentPlaylist());
     };
     QObject::connect(m_playlistController.get(), &PlaylistController::playlistsLoaded, m_mainWindow.get(),
@@ -1356,7 +1359,7 @@ void GuiApplication::registerActions()
         }
     });
 
-    const auto updateLockPlaylistState = [this, lockPlaylistAction]() {
+    const auto updateLockPlaylistState = [this, lockPlaylistAction] {
         const auto* playlist = m_playlistController->currentPlaylist();
         const QSignalBlocker blocker{lockPlaylistAction};
         lockPlaylistAction->setEnabled(playlist && !playlist->isAutoPlaylist());
@@ -1377,14 +1380,14 @@ void GuiApplication::registerActions()
     seekForwardSmallCmd->setCategories(seekCategory);
     seekForwardSmallCmd->setDefaultShortcut(QKeySequence{Qt::ALT | Qt::Key_Right});
     QObject::connect(seekForwardSmall, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
+                     [this] { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
 
     auto* seekForwardLarge    = new QAction(tr("Seek forward (large step)"), m_mainWindow.get());
     auto* seekForwardLargeCmd = m_actionManager->registerAction(seekForwardLarge, Constants::Actions::SeekForwardLarge);
     seekForwardLargeCmd->setCategories(seekCategory);
     seekForwardLargeCmd->setDefaultShortcut(QKeySequence{Qt::CTRL | Qt::Key_Right});
     QObject::connect(seekForwardLarge, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepLarge>()); });
+                     [this] { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepLarge>()); });
 
     auto* seekBackwardSmall = new QAction(tr("Seek backward (small step)"), m_mainWindow.get());
     auto* seekBackwardSmallCmd
@@ -1392,7 +1395,7 @@ void GuiApplication::registerActions()
     seekBackwardSmallCmd->setCategories(seekCategory);
     seekBackwardSmallCmd->setDefaultShortcut(QKeySequence{Qt::ALT | Qt::Key_Left});
     QObject::connect(seekBackwardSmall, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
+                     [this] { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
 
     auto* seekBackwardLarge = new QAction(tr("Seek backward (large step)"), m_mainWindow.get());
     auto* seekBackwardLargeCmd
@@ -1400,9 +1403,9 @@ void GuiApplication::registerActions()
     seekBackwardLargeCmd->setCategories(seekCategory);
     seekBackwardLargeCmd->setDefaultShortcut(QKeySequence{Qt::CTRL | Qt::Key_Left});
     QObject::connect(seekBackwardLarge, &QAction::triggered, m_mainWindow.get(),
-                     [this]() { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepLarge>()); });
+                     [this] { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepLarge>()); });
 
-    auto setSavePlaylistState = [this]() {
+    auto setSavePlaylistState = [this] {
         if(auto* savePlaylistCommand = m_actionManager->command(Constants::Actions::SavePlaylist)) {
             if(const auto* playlist = m_playlistController->currentPlaylist()) {
                 savePlaylistCommand->action()->setEnabled(playlist->trackCount() > 0);
@@ -1424,7 +1427,7 @@ void GuiApplication::registerActions()
     removeCmd->setCategories({tr("Playlist")});
     removeCmd->setDescription(tr("Remove Current Playlist"));
     removeCmd->setDefaultShortcut(QKeySequence{Qt::CTRL | Qt::Key_W});
-    QObject::connect(removePlaylist, &QAction::triggered, m_mainWindow.get(), [this]() {
+    QObject::connect(removePlaylist, &QAction::triggered, m_mainWindow.get(), [this] {
         if(auto* currentPlaylist = m_playlistController->currentPlaylist()) {
             m_playlistController->removePlaylist(currentPlaylist->id(), m_mainWindow.get());
         }
@@ -1496,44 +1499,45 @@ void GuiApplication::registerActions()
         this, TrackContextMenuArea::Track, Constants::Menus::Context::TrackSelection,
         ContextMenuIds::TrackSelection::Library, tr("Library"), Constants::Menus::Context::TrackFinalSeparator);
 
-    const auto canExclude = [](const TrackSelection& selection) {
-        return std::ranges::any_of(selection.tracks, &Track::isInLibrary);
+    const auto registerExclusion = [this](const QString& text, const QString& description, const Id& id, bool folders) {
+        const auto canExclude = [folders](const TrackSelection& selection) {
+            return std::ranges::any_of(selection.tracks, [folders](const Track& track) {
+                return track.isInLibrary() && (!folders || !LibraryExclusions::trackPath(track, true).isEmpty());
+            });
+        };
+
+        auto* exclude = new QAction(text, this);
+        exclude->setStatusTip(description);
+
+        Context context{Constants::Context::TrackSelection};
+        context.append(Constants::Context::Global);
+
+        auto* command = m_actionManager->registerAction(exclude, id, context);
+        command->setCategories({tr("Tracks"), tr("Library")});
+        command->setDescription(description);
+
+        m_selectionController->setSelectionActionValidator(exclude, canExclude);
+
+        const auto updateExclude = [this, exclude, canExclude] {
+            const auto* selection = m_selectionController->selectedSelection();
+            exclude->setEnabled(selection && canExclude(*selection));
+        };
+
+        updateExclude();
+        QObject::connect(m_selectionController.get(), &TrackSelectionController::selectionChanged, exclude,
+                         updateExclude);
+        QObject::connect(exclude, &QAction::triggered, this, [this, folders] {
+            LibraryExclusionsDialog::excludeTracks(m_selectionController->selectedTracks(), m_core->library(),
+                                                   m_core->libraryManager(), m_mainWindow.get(), folders);
+        });
+        m_selectionController->registerTrackContextAction(
+            this, TrackContextMenuArea::Track, ContextMenuIds::TrackSelection::Library, id, text,
+            [exclude, canExclude](QMenu* menu, const TrackSelection& selection) {
+                if(canExclude(selection)) {
+                    menu->addAction(exclude);
+                }
+            });
     };
-
-    const auto registerExclusion
-        = [this, canExclude](const QString& text, const QString& description, const Id& id, bool folders) {
-              auto* exclude = new QAction(text, this);
-              exclude->setStatusTip(description);
-
-              Context context{Constants::Context::TrackSelection};
-              context.append(Constants::Context::Global);
-
-              auto* command = m_actionManager->registerAction(exclude, id, context);
-              command->setCategories({tr("Tracks"), tr("Library")});
-              command->setDescription(description);
-
-              m_selectionController->setSelectionActionValidator(exclude, canExclude);
-
-              const auto updateExclude = [this, exclude, canExclude]() {
-                  const auto* selection = m_selectionController->selectedSelection();
-                  exclude->setEnabled(selection && canExclude(*selection));
-              };
-
-              updateExclude();
-              QObject::connect(m_selectionController.get(), &TrackSelectionController::selectionChanged, exclude,
-                               updateExclude);
-              QObject::connect(exclude, &QAction::triggered, this, [this, folders]() {
-                  LibraryExclusionsDialog::excludeTracks(m_selectionController->selectedTracks(), m_core->library(),
-                                                         m_core->libraryManager(), m_mainWindow.get(), folders);
-              });
-              m_selectionController->registerTrackContextAction(
-                  this, TrackContextMenuArea::Track, ContextMenuIds::TrackSelection::Library, id, text,
-                  [exclude, canExclude](QMenu* menu, const TrackSelection& selection) {
-                      if(canExclude(selection)) {
-                          menu->addAction(exclude);
-                      }
-                  });
-          };
     registerExclusion(tr("Exclude files…"), tr("Exclude the selected files from their libraries"),
                       Constants::Actions::ExcludeFromLibrary, false);
     registerExclusion(tr("Exclude containing folders…"),
@@ -1599,8 +1603,8 @@ void GuiApplication::setupScanMenu()
         }
     };
 
-    QObject::connect(rescanAction, &QAction::triggered, m_mainWindow.get(), [rescan]() { rescan(false); });
-    QObject::connect(rescanChangedAction, &QAction::triggered, m_mainWindow.get(), [rescan]() { rescan(true); });
+    QObject::connect(rescanAction, &QAction::triggered, m_mainWindow.get(), [rescan] { rescan(false); });
+    QObject::connect(rescanChangedAction, &QAction::triggered, m_mainWindow.get(), [rescan] { rescan(true); });
 
     m_selectionController->registerTrackContextAction(
         this, TrackContextMenuArea::Track, Constants::Menus::Context::Tagging, "Tracks.ReloadTags",
@@ -1627,7 +1631,7 @@ void GuiApplication::setupArtworkMenu()
     auto* command = m_actionManager->registerAction(viewArtwork, Constants::Actions::ViewArtwork);
     command->setCategories({tr("Tracks"), tr("Artwork")});
 
-    QObject::connect(viewArtwork, &QAction::triggered, this, [this]() {
+    QObject::connect(viewArtwork, &QAction::triggered, this, [this] {
         const auto* selection = m_selectionController->selectedSelection();
         if(!selection) {
             return;
@@ -1681,8 +1685,7 @@ void GuiApplication::setupPlaybackStatisticsMenu()
         command->setCategories({tr("Tracks"), tr("Playback Statistics")});
         command->setDescription(description);
 
-        QObject::connect(action, &QAction::triggered, m_mainWindow.get(),
-                         [updateLoved, loved]() { updateLoved(loved); });
+        QObject::connect(action, &QAction::triggered, m_mainWindow.get(), [updateLoved, loved] { updateLoved(loved); });
 
         m_selectionController->registerTrackContextAction(
             this, TrackContextMenuArea::Track, Constants::Menus::Context::TrackSelection, id, action->text(),
@@ -1710,7 +1713,7 @@ void GuiApplication::setupConvertMenu()
     auto* convertAction  = new QAction(tr("Converter setup…"), m_mainWindow.get());
     auto* convertCommand = m_actionManager->registerAction(convertAction, Constants::Actions::Convert);
     convertCommand->setCategories({tr("Tracks"), tr("Convert")});
-    QObject::connect(convertAction, &QAction::triggered, m_mainWindow.get(), [this]() {
+    QObject::connect(convertAction, &QAction::triggered, m_mainWindow.get(), [this] {
         if(m_selectionController->hasTracks()) {
             m_conversionController->showSetup(m_selectionController->selectedTracks());
         }
@@ -1723,7 +1726,7 @@ void GuiApplication::setupConvertMenu()
     m_defaultConversionCommand->setDescription(tr("Convert using default settings"));
     m_defaultConversionCommand->action()->setShortcutVisibleInContextMenu(true);
     QObject::connect(m_defaultConversionAction, &QAction::triggered, this,
-                     [this]() { startDefaultConversion(m_selectionController->selectedTracks()); });
+                     [this] { startDefaultConversion(m_selectionController->selectedTracks()); });
 
     m_lastUsedConversionAction = new QAction(tr("Repeat last conversion"), m_mainWindow.get());
     m_lastUsedConversionCommand
@@ -1731,7 +1734,7 @@ void GuiApplication::setupConvertMenu()
     m_lastUsedConversionCommand->setCategories({tr("Tracks"), tr("Convert")});
     m_lastUsedConversionCommand->action()->setShortcutVisibleInContextMenu(true);
     QObject::connect(m_lastUsedConversionAction, &QAction::triggered, this,
-                     [this]() { startLastUsedConversion(m_selectionController->selectedTracks()); });
+                     [this] { startLastUsedConversion(m_selectionController->selectedTracks()); });
 
     refreshConversionPresetActions();
     QObject::connect(m_conversionController, &ConversionController::conversionPresetsChanged, this,
@@ -1800,7 +1803,7 @@ void GuiApplication::refreshConversionPresetActions()
         command->setAttribute(ProxyAction::UpdateText);
         command->action()->setShortcutVisibleInContextMenu(true);
 
-        QObject::connect(action, &QAction::triggered, this, [this, presetId = preset.preset.id]() {
+        QObject::connect(action, &QAction::triggered, this, [this, presetId = preset.preset.id] {
             const auto currentPresets = ConverterSettings::conversionPresets();
             const auto current        = std::ranges::find(
                 currentPresets, presetId, [](const StoredConversionPreset& stored) { return stored.preset.id; });
@@ -1864,7 +1867,7 @@ void GuiApplication::setupUtilitiesMenu()
     auto* resetStatistics = new QAction(tr("Reset track statistics…"), m_mainWindow.get());
     auto* resetCommand    = m_actionManager->registerAction(resetStatistics, "Tracks.ResetPlaybackStatistics");
     resetCommand->setCategories({tr("Tracks"), tr("Playback Statistics")});
-    QObject::connect(resetStatistics, &QAction::triggered, this, [this]() {
+    QObject::connect(resetStatistics, &QAction::triggered, this, [this] {
         TrackStatisticsDialog::openReset(m_core->library(), m_core->settingsManager(),
                                          m_selectionController->selectedTracks(), m_mainWindow.get());
     });
@@ -1972,7 +1975,7 @@ void GuiApplication::showConvertedFiles(const TrackList& tracks)
         }
     }
 
-    QObject::connect(dialog, &QDialog::finished, dialog, [dialog, view]() {
+    QObject::connect(dialog, &QDialog::finished, dialog, [dialog, view] {
         QJsonObject outputState;
         view->saveLayoutData(outputState);
         outputState["Geometry"_L1] = QString::fromUtf8(dialog->saveGeometry().toBase64());
@@ -2106,7 +2109,7 @@ void GuiApplication::applyTheme()
         QApplication::setPalette(m_settings->value<Settings::Gui::Internal::SystemPalette>().value<QPalette>());
     }
 
-    QTimer::singleShot(ThemeUpdateDelayMs, this, [this]() {
+    QTimer::singleShot(ThemeUpdateDelayMs, this, [this] {
         const auto systemFont = QApplication::font();
         m_settings->set<Settings::Gui::Internal::SystemFont>(systemFont);
 
@@ -2144,7 +2147,7 @@ void GuiApplication::applyTheme()
         QApplication::setPalette(newPalette);
         QPixmapCache::clear();
 
-        QMetaObject::invokeMethod(this, [this, newPalette]() { publishAppStyle(newPalette); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this, newPalette] { publishAppStyle(newPalette); }, Qt::QueuedConnection);
     });
 }
 
@@ -2169,7 +2172,7 @@ void GuiApplication::updateArtworkPalette()
     QApplication::setPalette(palette);
     QPixmapCache::clear();
 
-    QMetaObject::invokeMethod(this, [this, palette]() { publishAppStyle(palette); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(this, [this, palette] { publishAppStyle(palette); }, Qt::QueuedConnection);
 }
 
 void GuiApplication::publishAppStyle(const QPalette& palette)
@@ -2519,7 +2522,8 @@ void GuiApplication::focusSearchBar() const
 
 void GuiApplication::showQuickSearch() const
 {
-    auto* searchBar = new SearchWidget(m_searchController, m_playlistController.get(), m_library, m_settings);
+    auto* searchBar = new SearchWidget(m_searchController, m_playlistController.get(), m_library,
+                                       m_core->libraryManager(), m_settings);
     searchBar->setAttribute(Qt::WA_DeleteOnClose);
     searchBar->setWindowTitle(SearchWidget::tr("Quick Search"));
     searchBar->show();
@@ -2819,7 +2823,7 @@ void GuiApplication::loadPlaylist()
 
     m_settings->fileSet(Settings::Gui::Internal::LastPlaylistPath,
                         QFileInfo(files.front().toLocalFile()).absolutePath());
-    const QList info{[&files]() {
+    const QList info{[&files] {
         QList<QPair<QString, QUrl>> list;
         for(const QUrl& url : files) {
             list.append(qMakePair(QFileInfo(url.toLocalFile()).completeBaseName(), url));

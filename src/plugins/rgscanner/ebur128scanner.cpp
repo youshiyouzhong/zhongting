@@ -64,7 +64,7 @@ void Ebur128Scanner::closeThread()
 {
     RGWorker::closeThread();
 
-    QMetaObject::invokeMethod(this, [this]() {
+    QMetaObject::invokeMethod(this, [this] {
         auto cancelFuture = [](QFutureWatcher<void>* watcher) {
             if(watcher) {
                 watcher->cancel();
@@ -107,7 +107,7 @@ void Ebur128Scanner::calculatePerTrack(const TrackList& tracks, bool truePeak, s
     m_watcher->setFuture(future);
     m_runningWatchers.fetch_add(1, std::memory_order_acquire);
 
-    future.then(this, [this, token]() {
+    future.then(this, [this, token] {
         if(mayRun(token)) {
             qCDebug(EBUR128) << "Finished calculating RG for" << m_scannedTracks.size() << "tracks";
             Q_EMIT calculationFinished(m_scannedTracks);
@@ -146,7 +146,7 @@ void Ebur128Scanner::calculateAsAlbum(const TrackList& tracks, bool truePeak, st
     m_watcher->setFuture(future);
     m_runningWatchers.fetch_add(1, std::memory_order_acquire);
 
-    future.then(this, [this, token]() {
+    future.then(this, [this, token] {
         const auto albumState = m_albumStates.find(QString::fromLatin1(SingleAlbumKey));
         if(albumState != m_albumStates.cend()) {
             const auto& trackStates = albumState->second;
@@ -204,19 +204,20 @@ void Ebur128Scanner::calculateByAlbumTags(const TrackList& tracks, const QString
 
 void Ebur128Scanner::scanTrack(Track& track, bool truePeak, std::stop_token token, const QString& album)
 {
-    if(!mayRun(token)) {
+    if(!mayRun(token) || track.isStream()) {
         return;
     }
 
-    const auto loadedDecoder
-        = m_audioLoader->loadDecoderForTrack(track, AudioDecoder::NoSeeking | AudioDecoder::NoInfiniteLooping);
+    const auto loadedDecoder = m_audioLoader->loadDecoderForTrack(
+        track, AudioDecoder::NoSeeking | AudioDecoder::NoInfiniteLooping, AudioDecoder::NoHints, token);
     if(!loadedDecoder.decoder) {
         qCWarning(EBUR128) << "No decoder available for" << track.filepath();
         return;
     }
 
     AudioDecoder* decoder = loadedDecoder.decoder.get();
-    AudioFormat format    = loadedDecoder.format.value();
+    const std::stop_callback abort{token, [decoder] { decoder->requestAbort(); }};
+    AudioFormat format = loadedDecoder.format.value();
 
     format.setSampleFormat(SampleFormat::F64);
     decoder->start();
@@ -310,7 +311,7 @@ void Ebur128Scanner::scanAlbum(bool truePeak, std::stop_token token)
         }
     });
 
-    QObject::connect(albumWatcher, &QFutureWatcher<void>::finished, this, [this, truePeak, album, token]() {
+    QObject::connect(albumWatcher, &QFutureWatcher<void>::finished, this, [this, truePeak, album, token] {
         const auto albumState = m_albumStates.find(album);
         if(albumState != m_albumStates.cend()) {
             const auto& trackStates = albumState->second;

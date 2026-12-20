@@ -56,6 +56,7 @@ constexpr auto ShowRemainingTimeKey   = u"WaveBar/ShowRemainingTime";
 constexpr auto LegacyElapsedTotalKey  = u"WaveBar/ElapsedTotal";
 constexpr auto ShowPlayedThresholdKey = u"WaveBar/ShowPlayedThreshold";
 constexpr auto TrackPreferenceKey     = u"WaveBar/TrackPreference";
+constexpr auto AnalyseRemoteFilesKey  = u"WaveBar/AnalyseRemoteFiles";
 constexpr auto ShowCursorKey          = u"WaveBar/ShowCursor";
 constexpr auto CursorWidthKey         = u"WaveBar/CursorWidth";
 constexpr auto ModeKey                = u"WaveBar/Mode";
@@ -112,7 +113,7 @@ WaveBarWidget::WaveBarWidget(std::shared_ptr<AudioLoader> audioLoader, std::shar
     applyConfig(m_config);
 
     QObject::connect(m_builder.get(), &WaveformBuilder::generatingWaveform, this,
-                     [this]() { m_seekbar->processData({}); });
+                     [this] { m_seekbar->processData({}); });
     QObject::connect(m_builder.get(), &WaveformBuilder::waveformRescaled, m_seekbar, &WaveSeekBar::processData);
 
     QObject::connect(playerController, &PlayerController::positionChanged, this, [this](uint64_t position) {
@@ -129,11 +130,11 @@ WaveBarWidget::WaveBarWidget(std::shared_ptr<AudioLoader> audioLoader, std::shar
                      &WaveBarWidget::syncPlaybackState);
     QObject::connect(m_seekbar, &WaveSeekBar::sliderMoved, playerController, &PlayerController::seek);
     QObject::connect(m_seekbar, &WaveSeekBar::seekForward, playerController,
-                     [this]() { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
+                     [this] { m_playerController->seekForward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
     QObject::connect(m_seekbar, &WaveSeekBar::seekBackward, playerController,
-                     [this]() { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
+                     [this] { m_playerController->seekBackward(m_settings->value<Settings::Gui::SeekStepSmall>()); });
 
-    QObject::connect(m_container, &SeekContainer::totalClicked, this, [this]() {
+    QObject::connect(m_container, &SeekContainer::totalClicked, this, [this] {
         auto config              = m_config;
         config.showRemainingTime = m_container->showRemainingTime();
         applyConfig(config);
@@ -147,9 +148,9 @@ WaveBarWidget::WaveBarWidget(std::shared_ptr<AudioLoader> audioLoader, std::shar
     QObject::connect(m_playerController, &PlayerController::currentTrackChanged, throttler, &SignalThrottler::throttle);
     QObject::connect(m_trackSelection, &TrackSelectionController::displaySelectionChanged, throttler,
                      &SignalThrottler::throttle);
-    QObject::connect(throttler, &SignalThrottler::triggered, this, [this]() { refreshTrack(); });
+    QObject::connect(throttler, &SignalThrottler::triggered, this, [this] { refreshTrack(); });
 
-    const auto updateColours = [this]() {
+    const auto updateColours = [this] {
         if(m_config.colourOptions.isValid() && m_config.colourOptions.canConvert<Colours>()
            && !m_config.colourOptions.value<Colours>().isEmpty()) {
             return;
@@ -192,7 +193,8 @@ bool WaveBarWidget::changeTrack(const Track& track, bool update)
     }
 
     refreshTrack(update, true);
-    return true;
+    // A cache-only refresh shouldn't consume an explicit generation request
+    return m_config.analyseRemoteFiles || !track.isRemoteFile();
 }
 
 void WaveBarWidget::reloadTrack(bool update)
@@ -217,6 +219,7 @@ WaveBarWidget::ConfigData WaveBarWidget::defaultConfig() const
               .toBool();
     config.showPlayedThreshold = m_settings->fileValue(ShowPlayedThresholdKey, config.showPlayedThreshold).toBool();
     config.trackPreference     = m_settings->fileValue(TrackPreferenceKey, config.trackPreference).toInt();
+    config.analyseRemoteFiles  = m_settings->fileValue(AnalyseRemoteFilesKey, config.analyseRemoteFiles).toBool();
     config.showCursor          = m_settings->fileValue(ShowCursorKey, config.showCursor).toBool();
     config.cursorWidth         = m_settings->fileValue(CursorWidthKey, config.cursorWidth).toInt();
     config.mode                = m_settings->fileValue(ModeKey, config.mode).toInt();
@@ -272,6 +275,7 @@ void WaveBarWidget::saveDefaults(const ConfigData& config) const
     m_settings->fileRemove(LegacyElapsedTotalKey);
     m_settings->fileSet(ShowPlayedThresholdKey, validated.showPlayedThreshold);
     m_settings->fileSet(TrackPreferenceKey, validated.trackPreference);
+    m_settings->fileSet(AnalyseRemoteFilesKey, validated.analyseRemoteFiles);
     m_settings->fileSet(ShowCursorKey, validated.showCursor);
     m_settings->fileSet(CursorWidthKey, validated.cursorWidth);
     m_settings->fileSet(ModeKey, validated.mode);
@@ -299,6 +303,7 @@ void WaveBarWidget::clearSavedDefaults() const
     m_settings->fileRemove(LegacyElapsedTotalKey);
     m_settings->fileRemove(ShowPlayedThresholdKey);
     m_settings->fileRemove(TrackPreferenceKey);
+    m_settings->fileRemove(AnalyseRemoteFilesKey);
     m_settings->fileRemove(ShowCursorKey);
     m_settings->fileRemove(CursorWidthKey);
     m_settings->fileRemove(ModeKey);
@@ -343,6 +348,8 @@ void WaveBarWidget::applyConfig(const ConfigData& config)
         validated.colourOptions = QVariant{};
     }
 
+    const bool refreshRemote
+        = m_config.analyseRemoteFiles != validated.analyseRemoteFiles && m_displayedTrack.isRemoteFile();
     m_config = std::move(validated);
     m_seekbar->setBackgroundConfig(m_config.background);
     m_backgroundSource->setConfig(m_config.background);
@@ -369,9 +376,9 @@ void WaveBarWidget::applyConfig(const ConfigData& config)
     m_builder->setNormaliseToPeak(m_config.normaliseToPeak);
     m_builder->setDecibelScale(m_config.decibelScale);
 
-    refreshTrack();
+    refreshTrack(false, refreshRemote);
 
-    QMetaObject::invokeMethod(m_container, [this]() { rescaleWaveform(); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(m_container, [this] { rescaleWaveform(); }, Qt::QueuedConnection);
 
     Q_EMIT configChanged();
 }
@@ -389,6 +396,7 @@ WaveBarWidget::ConfigData WaveBarWidget::configFromLayout(const QJsonObject& lay
 
     config.showPlayedThreshold = layout.value("ShowPlayedThreshold"_L1).toBool(config.showPlayedThreshold);
     config.trackPreference     = layout.value("TrackPreference"_L1).toInt(config.trackPreference);
+    config.analyseRemoteFiles  = layout.value("AnalyseRemoteFiles"_L1).toBool(config.analyseRemoteFiles);
     config.showCursor          = layout.value("ShowCursor"_L1).toBool(config.showCursor);
     config.cursorWidth         = layout.value("CursorWidth"_L1).toInt(config.cursorWidth);
     config.mode                = layout.value("Mode"_L1).toInt(config.mode);
@@ -455,6 +463,7 @@ void WaveBarWidget::saveConfigToLayout(const ConfigData& config, QJsonObject& la
     layout["ShowRemainingTime"_L1]   = config.showRemainingTime;
     layout["ShowPlayedThreshold"_L1] = config.showPlayedThreshold;
     layout["TrackPreference"_L1]     = config.trackPreference;
+    layout["AnalyseRemoteFiles"_L1]  = config.analyseRemoteFiles;
     layout.remove("ElapsedTotal"_L1);
     layout["ShowCursor"_L1]        = config.showCursor;
     layout["CursorWidth"_L1]       = config.cursorWidth;
@@ -669,11 +678,11 @@ void WaveBarWidget::contextMenuEvent(QContextMenuEvent* event)
     };
 
     QObject::connect(maximumPeaks, &QAction::triggered, this,
-                     [updatePeakConfig]() { updatePeakConfig(PeakDisplayMode::Maximum); });
+                     [updatePeakConfig] { updatePeakConfig(PeakDisplayMode::Maximum); });
     QObject::connect(averagePeaks, &QAction::triggered, this,
-                     [updatePeakConfig]() { updatePeakConfig(PeakDisplayMode::Average); });
+                     [updatePeakConfig] { updatePeakConfig(PeakDisplayMode::Average); });
     QObject::connect(smoothedAverage, &QAction::triggered, this,
-                     [updatePeakConfig]() { updatePeakConfig(PeakDisplayMode::SmoothedAverage); });
+                     [updatePeakConfig] { updatePeakConfig(PeakDisplayMode::SmoothedAverage); });
 
     peakDisplayMenu->addAction(maximumPeaks);
     peakDisplayMenu->addAction(averagePeaks);
@@ -740,17 +749,17 @@ void WaveBarWidget::contextMenuEvent(QContextMenuEvent* event)
         downmixMono->setChecked(true);
     }
 
-    QObject::connect(downmixOff, &QAction::triggered, this, [this]() {
+    QObject::connect(downmixOff, &QAction::triggered, this, [this] {
         auto config    = m_config;
         config.downmix = static_cast<int>(DownmixOption::Off);
         applyConfig(config);
     });
-    QObject::connect(downmixStereo, &QAction::triggered, this, [this]() {
+    QObject::connect(downmixStereo, &QAction::triggered, this, [this] {
         auto config    = m_config;
         config.downmix = static_cast<int>(DownmixOption::Stereo);
         applyConfig(config);
     });
-    QObject::connect(downmixMono, &QAction::triggered, this, [this]() {
+    QObject::connect(downmixMono, &QAction::triggered, this, [this] {
         auto config    = m_config;
         config.downmix = static_cast<int>(DownmixOption::Mono);
         applyConfig(config);
@@ -793,10 +802,14 @@ void WaveBarWidget::refreshTrack(bool update, bool force)
     syncPlaybackState();
     updatePlayedThresholdMarker();
 
+    auto mode = update ? WaveformGenerator::Mode::Regenerate : WaveformGenerator::Mode::GenerateMissing;
+    if(!m_config.analyseRemoteFiles && track.isRemoteFile()) {
+        mode = WaveformGenerator::Mode::CacheOnly;
+    }
     if(!track.isValid()) {
         m_seekbar->processData({});
     }
-    m_builder->generateAndScale(track, update);
+    m_builder->generateAndScale(track, mode);
 }
 
 Track WaveBarWidget::preferredTrack() const
@@ -832,7 +845,7 @@ void WaveBarWidget::syncPlaybackState()
     const bool showLabels = m_config.showLabels && showsCurrentTrack;
     if(m_container->labelsEnabled() != showLabels) {
         m_container->setLabelsEnabled(showLabels);
-        QMetaObject::invokeMethod(m_container, [this]() { rescaleWaveform(); }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(m_container, [this] { rescaleWaveform(); }, Qt::QueuedConnection);
     }
 }
 

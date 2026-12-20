@@ -129,6 +129,7 @@ public:
 
     ScriptContextService* m_self;
     PlayerController* m_player;
+    std::shared_ptr<const LibraryInfoMap> m_libraries;
     PlaylistTrack m_playbackTrack;
     int m_queueIndex;
     std::unordered_map<ScriptDataSourceId, Source> m_sources;
@@ -176,7 +177,7 @@ public:
         if(!std::exchange(m_scheduled, true)) {
             QMetaObject::invokeMethod(
                 m_self,
-                [this]() {
+                [this] {
                     m_scheduled        = false;
                     const auto changes = std::exchange(m_pending, {});
                     if(m_service && !m_service->p->m_shutdown) {
@@ -209,7 +210,7 @@ void ScriptSubscription::setScript(const QString& script)
     if(!ScriptRegistry::instance().isFinalised()) {
         QMetaObject::invokeMethod(
             this,
-            [this]() {
+            [this] {
                 if(ScriptRegistry::instance().isFinalised()) {
                     setScript(p->m_script);
                     refresh();
@@ -262,7 +263,7 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
     : QObject{parent}
     , p{std::make_unique<ScriptContextServicePrivate>(this, player)}
 {
-    QObject::connect(player, &PlayerController::currentTrackChanged, this, [this]() {
+    QObject::connect(player, &PlayerController::currentTrackChanged, this, [this] {
         ++p->m_playbackGeneration;
         p->publishPlaybackChange(ScriptSources::PlaybackTrack);
         p->publishPlaybackChange(ScriptSources::PlaybackTime);
@@ -278,7 +279,7 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
         p->m_playbackTrack.track = track;
     });
     QObject::connect(player, &PlayerController::currentTrackSeekableChanged, this,
-                     [this]() { p->publishPlaybackChange(ScriptSources::PlaybackTrack); });
+                     [this] { p->publishPlaybackChange(ScriptSources::PlaybackTrack); });
     QObject::connect(player, &PlayerController::playStateChanged, this,
                      [this](Player::PlayState state, Player::PlayState previous) {
                          if(state == previous) {
@@ -294,7 +295,7 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
                          }
                      });
 
-    const auto positionChanged = [this]() {
+    const auto positionChanged = [this] {
         p->publishPlaybackChange(ScriptSources::PlaybackTime);
         p->publishPlaylistPlaybackChange();
     };
@@ -302,9 +303,9 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
     QObject::connect(player, &PlayerController::positionMoved, this, positionChanged);
 
     QObject::connect(player, &PlayerController::bitrateChanged, this,
-                     [this]() { p->publishPlaybackChange(ScriptSources::PlaybackOutput); });
+                     [this] { p->publishPlaybackChange(ScriptSources::PlaybackOutput); });
     QObject::connect(player, &PlayerController::playbackOutputInfoChanged, this,
-                     [this]() { p->publishPlaybackChange(ScriptSources::PlaybackOutput); });
+                     [this] { p->publishPlaybackChange(ScriptSources::PlaybackOutput); });
     QObject::connect(player, &PlayerController::playlistTrackUpdated, this, [this](const PlaylistTrack& track) {
         if(track.playlistId == p->m_playbackTrack.playlistId && track.entryId == p->m_playbackTrack.entryId
            && track.indexInPlaylist == p->m_playbackTrack.indexInPlaylist
@@ -318,7 +319,7 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
         p->m_playbackTrack = track;
     });
 
-    const auto queueChanged = [this]() {
+    const auto queueChanged = [this] {
         p->m_queueIndex = p->m_player->playbackQueue().currentIndex();
         publish(ScriptSources::Queue);
     };
@@ -329,7 +330,7 @@ ScriptContextService::ScriptContextService(PlayerController* player, PlaylistHan
     QObject::connect(player, &PlayerController::playbackQueueModeChanged, this, queueChanged);
 
     QObject::connect(player, &PlayerController::playbackQueuePositionChanged, this,
-                     [this]() { p->publishQueueCursorChange(); });
+                     [this] { p->publishQueueCursorChange(); });
 
     const auto playlistChanged = [this](Playlist* playlist) {
         publish(ScriptSources::Playlist, {}, playlist ? playlist->id() : UId{});
@@ -352,7 +353,7 @@ ScriptSubscription* ScriptContextService::subscribe(QObject* owner)
 
     auto* subscription = new ScriptSubscription(this, owner);
     p->m_subscriptions.push_back(subscription);
-    QObject::connect(subscription, &QObject::destroyed, this, [this, subscription]() {
+    QObject::connect(subscription, &QObject::destroyed, this, [this, subscription] {
         std::erase(p->m_subscriptions, subscription);
         p->updateDemand();
     });
@@ -368,7 +369,7 @@ void ScriptContextService::registerProvider(ScriptDataSourceId source, QObject* 
     Q_ASSERT(!entry.capture);
     entry.owner   = owner;
     entry.capture = std::move(capture);
-    QObject::connect(owner, &QObject::destroyed, this, [this, source]() {
+    QObject::connect(owner, &QObject::destroyed, this, [this, source] {
         p->m_sources[source].capture = {};
         publish(source);
     });
@@ -402,6 +403,14 @@ void ScriptContextService::publish(ScriptDataSourceId source, const Track& track
     }
 }
 
+void ScriptContextService::publishLibraries(const LibraryInfoMap& libraries)
+{
+    Q_ASSERT(QThread::currentThread() == thread());
+
+    p->m_libraries = std::make_shared<const LibraryInfoMap>(libraries);
+    publish(ScriptSources::Libraries);
+}
+
 void ScriptContextService::capture(ScriptContextData& data) const
 {
     Q_ASSERT(QThread::currentThread() == thread());
@@ -430,6 +439,11 @@ ScriptContextData ScriptContextService::playbackContext(Playlist* playlist) cons
     auto data = makePlaybackScriptData(p->m_player, playlist);
     capture(data);
     return data;
+}
+
+ScriptSnapshot ScriptContextService::playbackSnapshot(Playlist* playlist) const
+{
+    return {.data = playbackContext(playlist), .libraries = p->m_libraries};
 }
 
 bool ScriptContextService::isCurrent(const ScriptContextData& data, const ScriptDependencies& dependencies,

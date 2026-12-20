@@ -158,8 +158,8 @@ ExtendableTableViewPrivate::ExtendableTableViewPrivate(ExtendableTableView* self
     m_remove->setShortcut(QKeySequence::Delete);
     m_remove->setShortcutContext(Qt::WidgetWithChildrenShortcut);
 
-    QObject::connect(m_add, &QAction::triggered, m_self, [this]() { handleNewRow(); });
-    QObject::connect(m_remove, &QAction::triggered, m_self, [this]() { handleRemoveRow(); });
+    QObject::connect(m_add, &QAction::triggered, m_self, [this] { handleNewRow(); });
+    QObject::connect(m_remove, &QAction::triggered, m_self, [this] { handleRemoveRow(); });
 
     m_self->addAction(m_add);
     m_self->addAction(m_remove);
@@ -192,7 +192,7 @@ void ExtendableTableViewPrivate::updateTools()
         if(!m_moveUp) {
             m_moveUp = new QAction(ExtendableTableView::tr("Move Up"), m_self);
             Gui::setThemeIcon(m_moveUp, Constants::Icons::Up);
-            QObject::connect(m_moveUp, &QAction::triggered, m_self, [this]() { handleMoveUp(); });
+            QObject::connect(m_moveUp, &QAction::triggered, m_self, [this] { handleMoveUp(); });
 
             m_moveUpButton = new QToolButton(m_self);
             m_moveUpButton->setDefaultAction(m_moveUp);
@@ -201,7 +201,7 @@ void ExtendableTableViewPrivate::updateTools()
         if(!m_moveDown) {
             m_moveDown = new QAction(ExtendableTableView::tr("Move Down"), m_self);
             Gui::setThemeIcon(m_moveDown, Constants::Icons::Down);
-            QObject::connect(m_moveDown, &QAction::triggered, m_self, [this]() { handleMoveDown(); });
+            QObject::connect(m_moveDown, &QAction::triggered, m_self, [this] { handleMoveDown(); });
 
             m_moveDownButton = new QToolButton(m_self);
             m_moveDownButton->setDefaultAction(m_moveDown);
@@ -227,6 +227,11 @@ void ExtendableTableViewPrivate::updateTools()
 void ExtendableTableViewPrivate::handleNewRow()
 {
     if(!m_model) {
+        return;
+    }
+
+    if(m_add->menu()) {
+        m_addButton->showMenu();
         return;
     }
 
@@ -363,7 +368,7 @@ void ExtendableTableView::setExtendableModel(ExtendableTableModel* model)
 
     QObject::connect(
         model, &ExtendableTableModel::pendingRowCancelled, this,
-        [model]() {
+        [model] {
             // We can't remove the row in setData, so we use a queued signal to remove it once setData returns
             model->removePendingRow();
         },
@@ -378,6 +383,16 @@ void ExtendableTableView::setExtendableColumn(int column)
 void ExtendableTableView::setEditOnAdd(bool enabled)
 {
     p->m_editOnAdd = enabled;
+}
+
+QToolButton* ExtendableTableView::addRowButton() const
+{
+    return p->m_addButton;
+}
+
+QToolButton* ExtendableTableView::removeRowButton() const
+{
+    return p->m_removeButton;
 }
 
 QAction* ExtendableTableView::addRowAction() const
@@ -415,6 +430,9 @@ QSize ExtendableTableView::sizeHint() const
 QSize ExtendableTableView::minimumSizeHint() const
 {
     QSize hint = QTableView::minimumSizeHint();
+    if(p->m_addButton->toolButtonStyle() == Qt::ToolButtonTextBesideIcon) {
+        hint.setWidth(std::max(hint.width(), p->m_toolArea->layout()->minimumSize().width() + (2 * frameWidth())));
+    }
     hint.rheight() += p->m_toolArea->sizeHint().height();
     return hint;
 }

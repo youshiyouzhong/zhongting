@@ -138,13 +138,13 @@ CoverWidget::CoverWidget(ActionManager* actionManager, PlayerController* playerC
             }
         },
         Qt::QueuedConnection);
-    QObject::connect(m_coverProvider, &CoverProvider::placeholderChanged, this, [this]() {
+    QObject::connect(m_coverProvider, &CoverProvider::placeholderChanged, this, [this] {
         updatePlaceholderCover();
         reloadCover();
     });
 
     m_settings->subscribe<Settings::Gui::IconTheme>(this, &CoverWidget::reloadCover);
-    m_settings->subscribe<Settings::Gui::ResolvedAppStyle>(this, [this]() {
+    m_settings->subscribe<Settings::Gui::ResolvedAppStyle>(this, [this] {
         updatePlaceholderCover();
         setCoverPixmap(m_cover, true);
     });
@@ -494,7 +494,7 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
         scalingGroup->addAction(action);
         action->setCheckable(true);
         action->setChecked(m_config.artworkScaling == scaling);
-        QObject::connect(action, &QAction::triggered, this, [this, scaling]() {
+        QObject::connect(action, &QAction::triggered, this, [this, scaling] {
             auto config{m_config};
             config.artworkScaling = scaling;
             applyConfig(config);
@@ -512,7 +512,7 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
         styleGroup->addAction(action);
         action->setCheckable(true);
         action->setChecked(m_config.style == style);
-        QObject::connect(action, &QAction::triggered, this, [this, style]() {
+        QObject::connect(action, &QAction::triggered, this, [this, style] {
             auto config{m_config};
             config.style = style;
             applyConfig(config);
@@ -540,9 +540,9 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
         applyConfig(config);
     };
 
-    QObject::connect(alignCenter, &QAction::triggered, this, [changeAlignment]() { changeAlignment(Qt::AlignCenter); });
-    QObject::connect(alignLeft, &QAction::triggered, this, [changeAlignment]() { changeAlignment(Qt::AlignLeft); });
-    QObject::connect(alignRight, &QAction::triggered, this, [changeAlignment]() { changeAlignment(Qt::AlignRight); });
+    QObject::connect(alignCenter, &QAction::triggered, this, [changeAlignment] { changeAlignment(Qt::AlignCenter); });
+    QObject::connect(alignLeft, &QAction::triggered, this, [changeAlignment] { changeAlignment(Qt::AlignLeft); });
+    QObject::connect(alignRight, &QAction::triggered, this, [changeAlignment] { changeAlignment(Qt::AlignRight); });
 
     alignmentMenu->addAction(alignCenter);
     alignmentMenu->addAction(alignLeft);
@@ -568,9 +568,9 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
         applyConfig(config);
     };
 
-    QObject::connect(frontCover, &QAction::triggered, this, [reload]() { reload(Track::Cover::Front); });
-    QObject::connect(backCover, &QAction::triggered, this, [reload]() { reload(Track::Cover::Back); });
-    QObject::connect(artistCover, &QAction::triggered, this, [reload]() { reload(Track::Cover::Artist); });
+    QObject::connect(frontCover, &QAction::triggered, this, [reload] { reload(Track::Cover::Front); });
+    QObject::connect(backCover, &QAction::triggered, this, [reload] { reload(Track::Cover::Back); });
+    QObject::connect(artistCover, &QAction::triggered, this, [reload] { reload(Track::Cover::Artist); });
 
     menu->addAction(frontCover);
     menu->addAction(backCover);
@@ -582,7 +582,7 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
     menu->addSeparator();
 
     auto* artworkSettings = new QAction(tr("Artwork settings…"), menu);
-    QObject::connect(artworkSettings, &QAction::triggered, this, [this]() {
+    QObject::connect(artworkSettings, &QAction::triggered, this, [this] {
         if(m_settings && m_settings->settingsDialog()) {
             m_settings->settingsDialog()->openAtPage(Constants::Page::ArtworkGeneral);
         }
@@ -593,10 +593,10 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
 
     if(m_track.isValid()) {
         auto* viewFullSize  = new QAction(tr("View full size"), menu);
-        const auto canWrite = [this]() {
+        const auto canWrite = [this] {
             return !m_track.hasCue() && !m_track.isInArchive() && m_audioLoader->canWriteMetadata(m_track);
         };
-        const auto canWriteCover = [this, canWrite]() {
+        const auto canWriteCover = [this, canWrite] {
             return canWrite()
                 || m_settings->value<Settings::Gui::Internal::ArtworkSaveMethods>()
                            .value<ArtworkSaveMethods>()
@@ -621,13 +621,12 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
         auto* pasteDirectory = pasteMenu->addAction(tr("Save to artwork directory"));
         pasteEmbedded->setEnabled(canWrite());
         pasteDirectory->setEnabled(!m_track.isRemote() && !m_track.isInArchive());
-        QObject::connect(
-            pasteEmbedded, &QAction::triggered, this,
-            [this, track = m_track, type = m_config.coverType]() { pasteArtwork(track, type, PasteTarget::Embedded); });
-        QObject::connect(pasteDirectory, &QAction::triggered, this,
-                         [this, track = m_track, type = m_config.coverType]() {
-                             pasteArtwork(track, type, PasteTarget::Directory);
-                         });
+        QObject::connect(pasteEmbedded, &QAction::triggered, this, [this, track = m_track, type = m_config.coverType] {
+            pasteArtwork(track, type, PasteTarget::Embedded);
+        });
+        QObject::connect(pasteDirectory, &QAction::triggered, this, [this, track = m_track, type = m_config.coverType] {
+            pasteArtwork(track, type, PasteTarget::Directory);
+        });
 
         for(const auto& action : {search, quickSearch, remove}) {
             action->setEnabled(canWriteCover());
@@ -660,14 +659,14 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
 
         QObject::connect(viewFullSize, &QAction::triggered, this, &CoverWidget::showArtworkViewer);
         QObject::connect(search, &QAction::triggered, this,
-                         [this]() { Q_EMIT requestArtworkSearch({m_track}, m_config.coverType, false); });
+                         [this] { Q_EMIT requestArtworkSearch({m_track}, m_config.coverType, false); });
         QObject::connect(quickSearch, &QAction::triggered, this,
-                         [this]() { Q_EMIT requestArtworkSearch({m_track}, m_config.coverType, true); });
-        QObject::connect(extractFile, &QAction::triggered, this, [this]() {
+                         [this] { Q_EMIT requestArtworkSearch({m_track}, m_config.coverType, true); });
+        QObject::connect(extractFile, &QAction::triggered, this, [this] {
             const auto summary = ArtworkExporter::extractTracks(m_audioLoader.get(), {m_track}, {m_config.coverType});
             StatusEvent::post(ArtworkExporter::statusMessage(summary));
         });
-        QObject::connect(extractAs, &QAction::triggered, this, [this]() {
+        QObject::connect(extractAs, &QAction::triggered, this, [this] {
             if(const QString path
                = ArtworkExporter::extractTrackAs(m_audioLoader.get(), m_track, m_config.coverType, this);
                !path.isEmpty()) {
@@ -675,7 +674,7 @@ void CoverWidget::contextMenuEvent(QContextMenuEvent* event)
             }
         });
         QObject::connect(remove, &QAction::triggered, this,
-                         [this]() { Q_EMIT requestArtworkRemoval({m_track}, m_config.coverType); });
+                         [this] { Q_EMIT requestArtworkRemoval({m_track}, m_config.coverType); });
 
         menu->addSeparator();
         menu->addAction(viewFullSize);
@@ -875,7 +874,7 @@ Track CoverWidget::displayTrack() const
         return {};
     }
 
-    const auto playingTrack = [this]() {
+    const auto playingTrack = [this] {
         if(const Track track = m_playerController->currentTrack(); track.isValid()) {
             return track;
         }
@@ -885,7 +884,7 @@ Track CoverWidget::displayTrack() const
         return Track{};
     };
 
-    const auto selectedTrack = [this]() {
+    const auto selectedTrack = [this] {
         return m_trackSelection->hasDisplayTracks() ? m_trackSelection->displayTrack() : Track{};
     };
 

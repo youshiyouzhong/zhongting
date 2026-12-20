@@ -121,9 +121,10 @@ private:
 };
 
 FilterExpansionWidget::FilterExpansionWidget(TrackSelectionController* selection, CoverRepository* coverRepo,
-                                             QWidget* parent)
+                                             MusicLibrary* library, QWidget* parent)
     : QWidget{parent}
     , m_selection{selection}
+    , m_library{library}
     , m_coverProvider{coverRepo ? new CoverProvider(coverRepo, this) : nullptr}
     , m_backgroundSource{new BackgroundImageSource(coverRepo ? new CoverProvider(coverRepo, this) : nullptr, this)}
     , m_background{new WidgetBackground(this)}
@@ -161,6 +162,7 @@ FilterExpansionWidget::FilterExpansionWidget(TrackSelectionController* selection
     setSizePolicy(policy);
 
     m_tracks->setModel(m_model);
+    m_model->setInlineEditorSelection(m_library, m_tracks->selectionModel(), {});
     m_tracks->viewport()->installEventFilter(this);
 
     m_close->setAutoRaise(true);
@@ -174,7 +176,7 @@ FilterExpansionWidget::FilterExpansionWidget(TrackSelectionController* selection
     layout->addWidget(m_footer);
 
     QObject::connect(&m_populator, &FilterExpansionPopulator::ready, this, &FilterExpansionWidget::populated);
-    QObject::connect(&m_populator, &Worker::finished, this, [this]() {
+    QObject::connect(&m_populator, &Worker::finished, this, [this] {
         m_workerBusy = false;
         if(m_pending) {
             auto request = std::move(*m_pending);
@@ -284,7 +286,7 @@ void FilterExpansionWidget::submit(ExpansionRequest request)
 
     QMetaObject::invokeMethod(
         &m_populator,
-        [worker = &m_populator, request = std::move(request), stop = m_populator.prepareWork()]() mutable {
+        [worker = &m_populator, request = std::move(request), stop = m_populator.prepareWork()] mutable {
             worker->run(std::move(request), stop);
         },
         Qt::QueuedConnection);
@@ -775,6 +777,8 @@ void FilterExpansionWidget::updateSelection()
         selection.tracks.push_back(tracks.at(track));
     }
 
+    m_model->setInlineEditorSelection(m_library, m_tracks->selectionModel(), selection.tracks);
+
     if(!selectedTracks.empty()) {
         const int primaryTrack = *selectedTracks.begin();
         selection.playbackViewTracks.reserve(tracks.size());
@@ -862,7 +866,7 @@ void FilterExpansionWidget::scheduleLayoutUpdate()
 
     QMetaObject::invokeMethod(
         this,
-        [this]() {
+        [this] {
             const int availableWidth = m_tracks->viewport()->width();
             int footerWidth{availableWidth};
             if(!m_stretchColumns) {

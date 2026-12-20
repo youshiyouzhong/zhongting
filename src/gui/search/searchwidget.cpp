@@ -26,6 +26,7 @@
 #include "searchcontroller.h"
 
 #include <core/coresettings.h>
+#include <core/library/librarymanager.h>
 #include <core/library/musiclibrary.h>
 #include <core/playlist/playlisthandler.h>
 #include <core/scripting/trackqueryfilter.h>
@@ -52,12 +53,13 @@ constexpr auto QuickSearchState = "Searching/QuickSearchState";
 
 namespace Fooyin {
 SearchWidget::SearchWidget(SearchController* controller, PlaylistController* playlistController, MusicLibrary* library,
-                           SettingsManager* settings, QWidget* parent)
+                           LibraryManager* libraryManager, SettingsManager* settings, QWidget* parent)
     : FyWidget{parent}
     , m_searchController{controller}
     , m_playlistController{playlistController}
     , m_playlistHandler{m_playlistController->playlistHandler()}
     , m_library{library}
+    , m_libraryManager{libraryManager}
     , m_settings{settings}
     , m_searchBox{new QLineEdit(this)}
     , m_defaultPlaceholder{tr("Search library…")}
@@ -83,7 +85,7 @@ SearchWidget::SearchWidget(SearchController* controller, PlaylistController* pla
     setFocusProxy(m_searchBox);
     loadColours();
 
-    QObject::connect(m_searchBox, &QLineEdit::textChanged, this, [this]() {
+    QObject::connect(m_searchBox, &QLineEdit::textChanged, this, [this] {
         if(m_autoSearch) {
             m_searchTimer.start((m_settings->value<Settings::Gui::SearchAutoDelay>() + 1) * 30, this);
         }
@@ -96,11 +98,10 @@ SearchWidget::SearchWidget(SearchController* controller, PlaylistController* pla
 
     auto* selectReceiver = new QAction(tr("Options"), this);
     Gui::setThemeIcon(selectReceiver, Constants::Icons::Options);
-    QObject::connect(selectReceiver, &QAction::triggered, this, [this]() { showOptionsMenu(); });
+    QObject::connect(selectReceiver, &QAction::triggered, this, [this] { showOptionsMenu(); });
     m_searchBox->addAction(selectReceiver, QLineEdit::TrailingPosition);
 
-    m_settings->subscribe<Settings::Gui::IconTheme>(this,
-                                                    [selectReceiver]() { Gui::refreshThemeIcon(selectReceiver); });
+    m_settings->subscribe<Settings::Gui::IconTheme>(this, [selectReceiver] { Gui::refreshThemeIcon(selectReceiver); });
     m_settings->subscribe<Settings::Gui::SearchErrorBg>(this, &SearchWidget::loadColours);
     m_settings->subscribe<Settings::Gui::SearchErrorFg>(this, &SearchWidget::loadColours);
 }
@@ -150,7 +151,7 @@ void SearchWidget::layoutEditingMenu(QMenu* menu)
 
     auto* manageConnections = new QAction(tr("Manage connected widgets"), this);
     QObject::connect(manageConnections, &QAction::triggered, this,
-                     [this]() { m_searchController->setupWidgetConnections(id()); });
+                     [this] { m_searchController->setupWidgetConnections(id()); });
     menu->addAction(manageConnections);
 }
 
@@ -179,19 +180,19 @@ void SearchWidget::populateContextMenu(QMenu* menu)
         auto* searchLibrary = new QAction(tr("Library"), menu);
         searchLibrary->setCheckable(true);
         searchLibrary->setChecked(m_mode == SearchMode::Library);
-        QObject::connect(searchLibrary, &QAction::triggered, this, [this]() { m_mode = SearchMode::Library; });
+        QObject::connect(searchLibrary, &QAction::triggered, this, [this] { m_mode = SearchMode::Library; });
         searchInMenu->addAction(searchLibrary);
 
         auto* searchPlaylist = new QAction(tr("Playlist"), menu);
         searchPlaylist->setCheckable(true);
         searchPlaylist->setChecked(m_mode == SearchMode::Playlist);
-        QObject::connect(searchPlaylist, &QAction::triggered, this, [this]() { m_mode = SearchMode::Playlist; });
+        QObject::connect(searchPlaylist, &QAction::triggered, this, [this] { m_mode = SearchMode::Playlist; });
         searchInMenu->addAction(searchPlaylist);
 
         auto* searchAllPlaylist = new QAction(tr("All Playlists"), menu);
         searchAllPlaylist->setCheckable(true);
         searchAllPlaylist->setChecked(m_mode == SearchMode::AllPlaylists);
-        QObject::connect(searchAllPlaylist, &QAction::triggered, this, [this]() { m_mode = SearchMode::AllPlaylists; });
+        QObject::connect(searchAllPlaylist, &QAction::triggered, this, [this] { m_mode = SearchMode::AllPlaylists; });
         searchInMenu->addAction(searchAllPlaylist);
 
         menu->addSeparator();
@@ -206,14 +207,14 @@ void SearchWidget::populateContextMenu(QMenu* menu)
         if(!m_searchTarget) {
             auto* manageConnections = new QAction(tr("Manage connected widgets"), menu);
             QObject::connect(manageConnections, &QAction::triggered, this,
-                             [this]() { m_searchController->setupWidgetConnections(id()); });
+                             [this] { m_searchController->setupWidgetConnections(id()); });
             menu->addAction(manageConnections);
         }
     }
 
     auto* searching = new QAction(tr("Help"), menu);
     QObject::connect(searching, &QAction::triggered, this,
-                     []() { QDesktopServices::openUrl(QString::fromLatin1(Constants::Urls::Searching)); });
+                     [] { QDesktopServices::openUrl(QString::fromLatin1(Constants::Urls::Searching)); });
     menu->addAction(searching);
 }
 
@@ -585,12 +586,13 @@ void SearchWidget::searchChanged(bool enterKey)
     const auto request          = currentSearchRequest();
     const uint64_t requestToken = ++m_searchRequestToken;
 
-    Utils::asyncExec([search = request.text, emptyMode = request.emptyMode, tracks = getTracksToSearch(mode)]() {
+    Utils::asyncExec([search = request.text, emptyMode = request.emptyMode, tracks = getTracksToSearch(mode),
+                      libraries = m_libraryManager->allLibraries()] {
         if(search.isEmpty()) {
             return emptyMode == EmptySearchMode::ShowAll ? tracks : PlaylistTrackList{};
         }
         TrackQueryFilter filter;
-        return filter.filter(search, tracks);
+        return filter.filter(search, tracks, ScriptContext{.libraries = &libraries});
     }).then(this, [this, mode, request, requestToken, enterKey](const PlaylistTrackList& filteredTracks) {
         const SearchRequest currentRequest = currentSearchRequest();
         if(requestToken != m_searchRequestToken || currentRequest.text != request.text
@@ -615,7 +617,7 @@ void SearchWidget::changePlaceholderText()
     lineEdit->setAttribute(Qt::WA_DeleteOnClose);
 
     QObject::connect(lineEdit, &PopupLineEdit::editingCancelled, lineEdit, &QWidget::close);
-    QObject::connect(lineEdit, &PopupLineEdit::editingFinished, this, [this, lineEdit]() {
+    QObject::connect(lineEdit, &PopupLineEdit::editingFinished, this, [this, lineEdit] {
         const QString text = lineEdit->text();
         if(text != m_searchBox->placeholderText()) {
             m_searchBox->setPlaceholderText(!text.isEmpty() ? text : m_defaultPlaceholder);

@@ -28,6 +28,7 @@
 #include <core/coresettings.h>
 #include <core/engine/audioloader.h>
 #include <core/engine/input/ratingtagpolicy.h>
+#include <core/library/librarysource.h>
 #include <core/library/libraryutils.h>
 #include <core/library/musiclibrary.h>
 #include <core/track.h>
@@ -42,6 +43,8 @@
 #include <map>
 #include <ranges>
 #include <set>
+#include <unordered_map>
+#include <unordered_set>
 
 Q_LOGGING_CATEGORY(TRK_DBMAN, "fy.trackdbmanager")
 
@@ -75,7 +78,7 @@ bool syncRawRatingTag(Track& track, const AudioLoader* audioLoader = nullptr, Au
         const QDateTime accessTime
             = options.testFlag(AudioReader::PreserveTimestamps) ? QFileInfo{track.filepath()}.lastRead() : QDateTime{};
 
-        Track writtenTrack{track.filepath(), track.subsong()};
+        Track writtenTrack{track.filepath(), track.subsong(), track.metadataStore()};
         const bool read = audioLoader->readTrackMetadata(writtenTrack);
         if(accessTime.isValid()) {
             QFile file{track.filepath()};
@@ -246,7 +249,13 @@ void TrackDatabaseManager::updateTracks(const TrackList& tracks, bool write, int
             continue;
         }
 
-        if(write && !updatedTrack.isDatabaseOnlyMetadata()) {
+        if(write && isLibrarySourcePath(updatedTrack.filepath())) {
+            if(!m_audioLoader->writeTrackMetadata(updatedTrack, AudioReader::Metadata)) {
+                ++failedCount;
+                continue;
+            }
+        }
+        else if(write && !updatedTrack.isDatabaseOnlyMetadata()) {
             if(m_audioLoader->writeTrackMetadata(updatedTrack, options)) {
                 if(options.testFlag(AudioReader::Rating)) {
                     syncRawRatingTag(updatedTrack, m_audioLoader.get(), options);
@@ -288,31 +297,37 @@ void TrackDatabaseManager::updateTracks(const TrackList& tracks, bool write, int
     }
 
     if(!writtenCueSources.empty()) {
+        std::unordered_map<int, size_t> updatedIndexById;
+        updatedIndexById.reserve(tracksUpdated.size());
+        for(size_t i{0}; i < tracksUpdated.size(); ++i) {
+            updatedIndexById.emplace(tracksUpdated[i].id(), i);
+        }
+
         TrackList affected;
         const auto dbTracks = m_trackDatabase.getAllTracks();
         for(const auto& track : dbTracks) {
             if(track.hasCue()
                && writtenCueSources.contains(
                    {track.hasEmbeddedCue(), track.hasEmbeddedCue() ? track.filepath() : track.cuePath()})) {
-                const auto edited = std::ranges::find(tracksUpdated, track.id(), &Track::id);
-                affected.push_back(edited != tracksUpdated.end() ? *edited : track);
+                const auto edited = updatedIndexById.find(track.id());
+                affected.push_back(edited != updatedIndexById.end() ? tracksUpdated[edited->second] : track);
             }
         }
 
         const CueTrackReloader reloader{m_audioLoader.get(), m_metadataStore};
         const auto reloaded = reloader.reload(affected, false, {}, [] { return true; }, [](int, const QString&) { });
         for(const auto& track : reloaded.updatedTracks) {
-            const auto edited = std::ranges::find(tracksUpdated, track.id(), &Track::id);
-            if(edited != tracksUpdated.end()) {
-                *edited = track;
+            if(const auto edited = updatedIndexById.find(track.id()); edited != updatedIndexById.end()) {
+                tracksUpdated[edited->second] = track;
             }
             else {
+                updatedIndexById.emplace(track.id(), tracksUpdated.size());
                 tracksUpdated.push_back(track);
             }
         }
     }
 
-    auto committed = m_trackDatabase.updateTrackMetadata(std::move(tracksUpdated));
+    auto committed = m_trackDatabase.updateTrackMetadata(tracksUpdated);
     failedCount += committed.failed;
     tracksUpdated = std::move(committed.tracks);
 
@@ -359,9 +374,13 @@ void TrackDatabaseManager::updateTracks(const TrackList& tracks, bool write, int
 
     Q_EMIT updatedTracks(tracksUpdated);
     if(operationId >= 0) {
-        std::erase_if(tracksUpdated, [&failedStatisticsWrites, &tracks](const Track& track) {
-            return failedStatisticsWrites.contains(track.id())
-                || std::ranges::find(tracks, track.id(), &Track::id) == tracks.end();
+        std::unordered_set<int> requestedTrackIds;
+        requestedTrackIds.reserve(tracks.size());
+        for(const Track& track : tracks) {
+            requestedTrackIds.insert(track.id());
+        }
+        std::erase_if(tracksUpdated, [&failedStatisticsWrites, &requestedTrackIds](const Track& track) {
+            return failedStatisticsWrites.contains(track.id()) || !requestedTrackIds.contains(track.id());
         });
         Q_EMIT trackWriteCompleted(operationId, tracksUpdated, failedCount, cancelled);
     }
@@ -383,6 +402,7 @@ void TrackDatabaseManager::updateTrackStats(const std::vector<TrackStatsBatch>& 
 
     TrackList tracksUpdated;
     Track::Stats updatedStats;
+    bool sourceSaveFailed{false};
 
     for(const auto& batch : batches) {
         if(!mayRun()) {
@@ -390,6 +410,7 @@ void TrackDatabaseManager::updateTrackStats(const std::vector<TrackStatsBatch>& 
         }
 
         auto result = writeTrackStats(batch);
+        sourceSaveFailed |= result.sourceSaveFailed;
         if(!result.tracks.empty()) {
             updatedStats |= batch.stats;
             std::ranges::move(result.tracks, std::back_inserter(tracksUpdated));
@@ -424,6 +445,9 @@ void TrackDatabaseManager::updateTrackStats(const std::vector<TrackStatsBatch>& 
 
         Q_EMIT updatedTracksStats(tracksUpdated, updatedStats);
     }
+    if(sourceSaveFailed) {
+        Q_EMIT sourceStatsSaveFailed();
+    }
 
     setState(Idle);
 }
@@ -438,7 +462,7 @@ TrackDatabaseManager::manageStatistics(const PlaybackStatisticsRequest& request,
         return update;
     }
 
-    const auto resetState = scopeGuard([this]() { setState(Idle); });
+    const auto resetState = scopeGuard([this] { setState(Idle); });
 
     auto update   = m_trackDatabase.manageStatistics(request, promise);
     auto& result  = update.result;
@@ -459,7 +483,7 @@ TrackDatabaseManager::manageStatistics(const PlaybackStatisticsRequest& request,
 
     std::vector<Track*> tagTracks;
     for(auto& track : changed) {
-        if(track.isInArchive() || track.isDatabaseOnlyMetadata()) {
+        if(track.isInArchive() || track.isRemote() || track.isVirtual()) {
             continue;
         }
 
@@ -528,6 +552,7 @@ TrackDatabaseManager::TrackStatsWriteResult TrackDatabaseManager::writeTrackStat
             }
         }
         else if(!m_trackDatabase.refreshStaleStatistics(updatedTrack)) {
+            result.sourceSaveFailed |= isLibrarySourcePath(track.filepath());
             continue;
         }
 
@@ -538,7 +563,8 @@ TrackDatabaseManager::TrackStatsWriteResult TrackDatabaseManager::writeTrackStat
             updatedTrack.generateHash();
         }
 
-        if(!track.isInArchive() && !updatedTrack.isDatabaseOnlyMetadata() && writeOptions != AudioReader::None) {
+        if(!track.isInArchive() && !updatedTrack.isRemote() && !updatedTrack.isVirtual()
+           && writeOptions != AudioReader::None) {
             if(m_audioLoader->writeTrackMetadata(updatedTrack, writeOptions)) {
                 ratingWritten = writeOptions.testFlag(AudioReader::Rating);
                 if(ratingWritten) {
@@ -571,13 +597,14 @@ TrackDatabaseManager::TrackStatsWriteResult TrackDatabaseManager::writeTrackStat
         if((!needsTrackUpdate || m_trackDatabase.updateTrackFileProperties(updatedTrack))
            && (batch.statisticsCommitted || m_trackDatabase.updateTrackStats(updatedTrack, batch.stats))) {
             if(!batch.writeToFiles && requestedWriteOptions.testFlag(AudioReader::Rating) && !track.isInArchive()
-               && !track.isDatabaseOnlyMetadata()) {
+               && !track.isRemote() && !track.isVirtual()) {
                 // Publish the pending value for scripts, but persist the raw tag only after the file write succeeds
                 syncRawRatingTag(updatedTrack);
             }
             result.tracks.push_back(updatedTrack);
         }
         else {
+            result.sourceSaveFailed |= !batch.statisticsCommitted && isLibrarySourcePath(track.filepath());
             qCWarning(TRK_DBMAN) << "Failed to update track playback statistics:" << updatedTrack.filepath();
         }
     }
@@ -715,7 +742,8 @@ void TrackDatabaseManager::removeUnavailbleTracks(const TrackList& tracks, int o
             break;
         }
 
-        if(!QFileInfo::exists(track.isInArchive() ? track.archivePath() : track.filepath())) {
+        if(!track.isRemote() && !track.isVirtual()
+           && !QFileInfo::exists(track.isInArchive() ? track.archivePath() : track.filepath())) {
             trackstoRemove.push_back(track);
         }
     }

@@ -103,7 +103,7 @@ bool metadataEqual(const Track& lhs, const Track& rhs)
 
 bool statEqual(const Track& lhs, const Track& rhs)
 {
-    return qFuzzyCompare(lhs.rating(), rhs.rating());
+    return qFuzzyCompare(lhs.rating(), rhs.rating()) && lhs.isLoved() == rhs.isLoved();
 }
 
 bool editorEqual(const Track& lhs, const Track& rhs)
@@ -130,8 +130,8 @@ public:
         m_dialog->setText(tr("Writing changes to %Ln track(s)…", nullptr, trackCount));
         m_dialog->startTimer();
 
-        QObject::connect(m_dialog, &ElapsedProgressDialog::cancelled, this, [this]() { cancelRequests(); });
-        QObject::connect(m_dialog, &QDialog::rejected, this, [this]() {
+        QObject::connect(m_dialog, &ElapsedProgressDialog::cancelled, this, [this] { cancelRequests(); });
+        QObject::connect(m_dialog, &QDialog::rejected, this, [this] {
             if(!m_finishing) {
                 cancelRequests();
             }
@@ -351,7 +351,7 @@ public:
     void setScopePanelVisible(bool visible, bool updatePreference = true);
 
 private:
-    void apply();
+    bool apply();
     void addWriteRequest(WriteRequest request);
     void updateTracks(const TrackList& tracks);
     void refreshTracks(const TrackList& tracks);
@@ -474,8 +474,8 @@ PropertiesDialogWidget::PropertiesDialogWidget(ActionManager* actionManager, Set
 
     QObject::connect(m_toggleScopeAction, &QAction::triggered, this,
                      [this](bool visible) { setScopePanelVisible(visible); });
-    QObject::connect(m_previousTrackAction, &QAction::triggered, this, [this]() { moveScope(-1); });
-    QObject::connect(m_nextTrackAction, &QAction::triggered, this, [this]() { moveScope(1); });
+    QObject::connect(m_previousTrackAction, &QAction::triggered, this, [this] { moveScope(-1); });
+    QObject::connect(m_nextTrackAction, &QAction::triggered, this, [this] { moveScope(1); });
 
     const Context actionContext{m_actionContext};
     const auto* toggleCmd = m_actionManager->registerAction(
@@ -491,7 +491,7 @@ PropertiesDialogWidget::PropertiesDialogWidget(ActionManager* actionManager, Set
     QObject::connect(m_scopeList->selectionModel(), &QItemSelectionModel::selectionChanged, this,
                      &PropertiesDialogWidget::switchScope);
     QObject::connect(m_scopeList->selectionModel(), &QItemSelectionModel::currentChanged, this,
-                     [this]() { refreshScopeNavigation(); });
+                     [this] { refreshScopeNavigation(); });
 
     m_previousTrackButton->hide();
     m_nextTrackButton->hide();
@@ -500,7 +500,7 @@ PropertiesDialogWidget::PropertiesDialogWidget(ActionManager* actionManager, Set
     scopeHostLayout->addWidget(m_scopePanel);
     m_scopeHost->hide();
 
-    QTimer::singleShot(0, this, [this]() {
+    QTimer::singleShot(0, this, [this] {
         const QSize buttonSize = m_scopeButton->sizeHint();
         m_scopeButton->setMinimumHeight(buttonSize.height());
         m_previousTrackButton->setMinimumHeight(buttonSize.height());
@@ -531,7 +531,7 @@ PropertiesDialogWidget::PropertiesDialogWidget(ActionManager* actionManager, Set
     m_splitter->setStretchFactor(1, 0);
     layout->addWidget(m_splitter, 1);
 
-    QObject::connect(m_splitter, &QSplitter::splitterMoved, this, [this]() {
+    QObject::connect(m_splitter, &QSplitter::splitterMoved, this, [this] {
         if(m_scopePanelVisible) {
             m_scopePanelWidth = m_scopeHost->width();
         }
@@ -564,7 +564,10 @@ void PropertiesDialogWidget::done(int value)
 
 void PropertiesDialogWidget::accept()
 {
-    apply();
+    if(!apply()) {
+        return;
+    }
+
     m_closing = true;
     for(PropertiesTab& tab : m_tabs) {
         tab.finish();
@@ -581,23 +584,31 @@ void PropertiesDialogWidget::reject()
     done(Rejected);
 }
 
-void PropertiesDialogWidget::apply()
+bool PropertiesDialogWidget::apply()
 {
     if(m_writeProgress) {
         m_writeProgress->beginCollecting();
     }
 
     auto visitedTabs = std::views::filter(m_tabs, [&](const PropertiesTab& tab) { return tab.hasVisited(); });
+
+    bool accepted{true};
     for(PropertiesTab& tab : visitedTabs) {
-        tab.apply();
+        if(auto* widget = tab.widget(m_session.workingTracks()); widget && !widget->apply()) {
+            accepted = false;
+            break;
+        }
     }
 
     if(m_writeProgress) {
         m_writeProgress->finishCollecting();
     }
 
-    m_session.acceptChanges();
-    refreshScopePanel();
+    if(accepted) {
+        m_session.acceptChanges();
+        refreshScopePanel();
+    }
+    return accepted;
 }
 
 void PropertiesDialogWidget::addWriteRequest(WriteRequest request)
@@ -1188,7 +1199,10 @@ bool PropertiesTabWidget::canApply() const
 
 void PropertiesTabWidget::load() { }
 
-void PropertiesTabWidget::apply() { }
+bool PropertiesTabWidget::apply()
+{
+    return true;
+}
 
 void PropertiesTabWidget::finish() { }
 

@@ -57,22 +57,23 @@ void SpectrogramGenerator::generate(uint64_t request, const Track& track, int ff
         return;
     }
 
-    const auto resetState = scopeGuard([this]() { setState(Idle); });
-    const auto cancelled  = [this, request, &token]() {
+    const auto resetState = scopeGuard([this] { setState(Idle); });
+    const auto cancelled  = [this, request, &token] {
         return request != m_request.load() || token.stop_requested() || closing();
     };
 
-    if(!track.isValid() || track.isRemote() || track.isVirtual() || track.duration() == 0) {
+    if(!track.isValid() || track.isStream() || track.isVirtual() || track.duration() == 0) {
         return;
     }
 
-    auto loaded = m_audioLoader->loadDecoderForTrack(track, AudioDecoder::NoSeeking | AudioDecoder::NoInfiniteLooping);
+    auto loaded = m_audioLoader->loadDecoderForTrack(track, AudioDecoder::NoSeeking | AudioDecoder::NoInfiniteLooping,
+                                                     AudioDecoder::NoHints, token);
     if(!loaded.decoder || !loaded.format) {
         Q_EMIT finished(request, u"Unable to open track for analysis."_s);
         return;
     }
 
-    const auto cleanup = scopeGuard([&loaded]() { loaded.decoder->stop(); });
+    const auto cleanup = scopeGuard([&loaded] { loaded.decoder->stop(); });
 
     if(!loaded.decoder->allowsConcurrentDecoding()) {
         return;
@@ -132,7 +133,7 @@ void SpectrogramGenerator::generate(uint64_t request, const Track& track, int ff
         return ((totalFrames / columns) * next) + (((totalFrames % columns) * next) / columns);
     };
 
-    const auto analyseWindow = [&]() {
+    const auto analyseWindow = [&] {
         for(int channel{0}; channel < channelCount; ++channel) {
             for(int i{0}; i < fftSize; ++i) {
                 input[i] = ring[(channel * fftSize) + ((head + i) % fftSize)] * gains[i];
@@ -155,7 +156,7 @@ void SpectrogramGenerator::generate(uint64_t request, const Track& track, int ff
     uint64_t intervalEnd = columnEnd(column);
     QString error;
 
-    const auto finishColumn = [&]() {
+    const auto finishColumn = [&] {
         SpectrogramColumn spectra;
 
         for(int channel{0}; channel < channelCount; ++channel) {
@@ -188,18 +189,26 @@ void SpectrogramGenerator::generate(uint64_t request, const Track& track, int ff
     floatFormat.setSampleFormat(SampleFormat::F32);
     loaded.decoder->start();
 
-    const std::stop_callback abortDecoder{token, [decoder = loaded.decoder.get()]() { decoder->requestAbort(); }};
+    const std::stop_callback abortDecoder{token, [decoder = loaded.decoder.get()] { decoder->requestAbort(); }};
 
     if(cancelled()) {
         return;
     }
 
-    loaded.decoder->seek(track.offset());
+    if(track.offset() > 0 || !track.isRemoteFile()) {
+        loaded.decoder->seek(track.offset());
+    }
 
     const auto hop = std::max<uint64_t>(1, std::min<uint64_t>(fftSize / 2, totalFrames / batch.totalColumns));
 
     while(frames < totalFrames && !cancelled()) {
         const auto result = loaded.decoder->readAudio(static_cast<size_t>(format.bytesPerFrame()) * 4096);
+        if(result.status == AudioDecoder::ReadStatus::NeedMoreInput && track.isRemoteFile()) {
+            if(loaded.input.device) {
+                loaded.input.device->waitForReadyRead(50);
+            }
+            continue;
+        }
         if(result.status == AudioDecoder::ReadStatus::EndOfStream) {
             break;
         }
