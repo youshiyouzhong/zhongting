@@ -65,6 +65,7 @@
 #include "queueviewer/queueviewer.h"
 #include "replaygain/replaygainwidget.h"
 #include "scriptdisplay/scriptdisplay.h"
+#include "search/searchactionhandler.h"
 #include "search/searchwidget.h"
 #include "selectioninfo/infowidget.h"
 #include "selectioninfo/selectioninfofieldregistry.h"
@@ -536,7 +537,7 @@ void Widgets::registerWidgets()
     provider->setSubMenus(u"LibrarySwitcher"_s, {tr("Filters")});
 }
 
-void Widgets::registerPages()
+void Widgets::registerPages(SearchActionHandler& searchActions)
 {
     new GeneralPage(m_settings, this);
     new GuiGeneralPage(m_gui->layoutProvider(), m_gui->editableLayout(), m_gui->themeRegistry(),
@@ -658,6 +659,7 @@ void Widgets::registerPages()
     new ReplayGainPage(m_settings, this);
     new NetworkPage(m_settings, this);
     new SearchPage(m_settings, this);
+    searchActions.registerSettingsPage();
     new StatusWidgetPage(m_settings, this);
     new AdvancedPage(m_gui->advancedSettingsRegistry(), m_settings->settingsDialog(), this);
 }
