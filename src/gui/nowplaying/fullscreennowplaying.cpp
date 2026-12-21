@@ -149,6 +149,13 @@ constexpr double SkinAreaPenalty  = 0.45;
 constexpr double VividMinCoverage = 0.04;
 /*! On pale artwork, a coloured detail smaller than this share of the cover is not worth the accent. */
 constexpr double PaleChromaticShare = 0.06;
+/*!
+ * A grey average below this saturation has no hue to read: any hue it reports is rounding noise, so it
+ * must not be lifted into a tint. Same threshold the colour ladder in pagecolours.h uses.
+ */
+constexpr float AccentNeutralHue = 0.06F;
+/*! The chrome rim used when the artwork carries no colour at all, so the pressing stays a silver disc. */
+const QColor AccentChrome{206, 208, 218};
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -483,7 +490,8 @@ QColor vinylTone(const QColor& accent, qreal value)
     accent.getHsvF(&hue, &saturation, &brightness);
 
     QColor tone;
-    tone.setHsvF(hue, std::clamp(saturation, 0.24F, 0.86F), value);
+    const qreal saturationFloor = (saturation < AccentNeutralHue) ? 0.0 : 0.24;
+    tone.setHsvF(hue, std::clamp(saturation, static_cast<float>(saturationFloor), 0.86F), value);
     return tone;
 }
 
@@ -778,7 +786,7 @@ void Turntable::refreshAccent()
 
     if((chromaticPixels <= 0.0) && (neutralWeight <= 0.0)) {
         // Monochrome or placeholder artwork: a chrome rim suits the pressing better than an arbitrary hue.
-        m_accent = QColor{206, 208, 218};
+        m_accent = AccentChrome;
         return;
     }
 
@@ -849,6 +857,16 @@ void Turntable::refreshAccent()
         float saturation{0.0F};
         float value{0.0F};
         accent.getHsvF(&hue, &saturation, &value);
+
+        if(saturation < AccentNeutralHue) {
+            // A black and white sleeve averages to grey, and the hue it reports comes from the rounding
+            // of that average. Clamping the saturation up from there would invent a colour the artwork
+            // does not have - a grainy monochrome cover came out pink that way. Chrome is what the
+            // pressing actually reads as.
+            m_accent = AccentChrome;
+            return;
+        }
+
         accent.setHsvF(hue, std::clamp(saturation, 0.10F, 0.26F), std::clamp(value, 0.74F, 0.94F));
         m_accent = accent;
         return;
