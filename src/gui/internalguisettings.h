@@ -42,6 +42,13 @@ enum class FileOpenDestination : uint8_t
     Queue,
 };
 
+enum class SearchActionPlaylistNameMode : uint8_t
+{
+    ActionName = 0,
+    PatternValue,
+    CustomName,
+};
+
 enum class LayoutTransitionType : uint8_t
 {
     CrossFade = 0,
@@ -182,9 +189,12 @@ using ArtworkSaveMethods = QMap<Track::Cover, ArtworkSaveOptions>;
 namespace Settings::Gui::Internal {
 Q_NAMESPACE_EXPORT(FYGUI_EXPORT)
 
+constexpr int MaxSearchHistoryLimit = 100;
+
 constexpr auto PlaylistCurrentPreset = "PlaylistWidget/CurrentPreset";
 constexpr auto LastFilePath          = "Interface/LastFilePath";
 constexpr auto LastScanFolder        = "Library/LastScanFolder";
+constexpr auto SearchHistory         = "Searching/History";
 constexpr auto LastPlaylistPath      = "Playlist/LastPlaylistPath";
 constexpr auto ConfirmMetadataWipe   = "MetadataLookup/ConfirmWipeWritableTags";
 constexpr auto ShowLayoutEditingHint = "Interface/ShowLayoutEditingHint";
@@ -285,6 +295,12 @@ enum GuiInternalSettings : uint32_t
     OpenFilesPlayQueue                       = 64 | Type::Bool,
     CheckForUpdates                          = 65 | Type::Bool,
     NowPlayingAccentBias                     = 66 | Type::Int,
+    RememberSearchHistory                    = 67 | Type::Bool,
+    SearchHistoryLimit                       = 68 | Type::Int,
+    SearchActionPlaylistNaming               = 69 | Type::Int,
+    SearchActionCustomPlaylistName           = 70 | Type::String,
+    SearchResultsInNewPlaylist               = 71 | Type::Bool,
+    SearchActionCaseSensitive                = 72 | Type::Bool,
 };
 Q_ENUM_NS(GuiInternalSettings)
 } // namespace Settings::Gui::Internal

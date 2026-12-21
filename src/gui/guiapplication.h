@@ -79,6 +79,7 @@ class PlaylistManagerWidget;
 class PlaybackMenu;
 class PropertiesDialog;
 class QueueViewer;
+class SearchActionHandler;
 class SearchController;
 class ScriptCommandHandler;
 class ScriptSubscription;
@@ -212,6 +213,7 @@ private:
     void showScriptEditor();
     void showSearchPlaylistDialog();
     void showSearchLibraryDialog(const QString& search = {});
+    void handleSearchRequest(const QString& name, const QString& query, bool newPlaylist);
     void showLibraryTracks(const TrackList& tracks, const QString& title);
     void showPlaybackQueue();
     void showPlaylistManager();
@@ -261,6 +263,7 @@ private:
     PlaylistInteractor m_playlistInteractor;
     std::unique_ptr<TrackSelectionController> m_selectionController;
     SearchController* m_searchController;
+    std::unique_ptr<SearchActionHandler> m_searchActions;
 
     FileMenu* m_fileMenu;
     EditMenu* m_editMenu;

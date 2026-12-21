@@ -532,6 +532,11 @@ set(SOURCES
     scripting/scripthighlighter.h
     scripting/scriptreferenceentries.cpp
     scripting/scriptreferenceentries.h
+    search/searchaction.h
+    search/searchactionhandler.cpp
+    search/searchactionhandler.h
+    search/searchactionregistry.cpp
+    search/searchactionregistry.h
     search/searchcontroller.cpp
     search/searchcontroller.h
     search/searchwidget.cpp
@@ -661,6 +666,10 @@ set(SOURCES
     settings/plugins/pluginsmodel.h
     settings/plugins/pluginspage.cpp
     settings/plugins/pluginspage.h
+    settings/search/searchactionsmodel.cpp
+    settings/search/searchactionsmodel.h
+    settings/search/searchactionspage.cpp
+    settings/search/searchactionspage.h
     settings/searchpage.cpp
     settings/searchpage.h
     settings/shellintegrationpage.cpp
@@ -675,6 +684,8 @@ set(SOURCES
     sortactionhandler.h
     splitters/fysplitter.cpp
     splitters/fysplitter.h
+    splitters/fytabbar.cpp
+    splitters/fytabbar.h
     splitters/splittergraboverlay.cpp
     splitters/splittergraboverlay.h
     splitters/splitterstate.cpp

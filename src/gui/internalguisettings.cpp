@@ -143,6 +143,14 @@ GuiSettings::GuiSettings(SettingsManager* settingsManager)
     m_settings->createSetting<SearchErrorBg>(QVariant{}, u"Searching/ErrorBgColour"_s);
     m_settings->createSetting<SearchErrorFg>(QVariant{}, u"Searching/ErrorFgColour"_s);
     m_settings->createSetting<SearchSuccessClose>(true, u"Searching/CloseOnSuccess"_s);
+    m_settings->createSetting<Internal::RememberSearchHistory>(true, u"Searching/RememberHistory"_s);
+    m_settings->createSetting<Internal::SearchHistoryLimit>(10, u"Searching/HistoryLimit"_s);
+    m_settings->createSetting<Internal::SearchActionPlaylistNaming>(
+        static_cast<int>(SearchActionPlaylistNameMode::ActionName), u"Searching/ActionPlaylistNameMode"_s);
+    m_settings->createSetting<Internal::SearchActionCustomPlaylistName>(QString{},
+                                                                        u"Searching/ActionCustomPlaylistName"_s);
+    m_settings->createSetting<Internal::SearchResultsInNewPlaylist>(false, u"Searching/ResultsInNewPlaylist"_s);
+    m_settings->createSetting<Internal::SearchActionCaseSensitive>(false, u"Searching/ActionCaseSensitive"_s);
     m_settings->createSetting<PlaylistIntegratedSearch>(false, u"Playlist/IntegratedSearch"_s);
     m_settings->createSetting<PlaylistSearchMode>(static_cast<int>(PlaylistSearchController::Mode::MatchWordBeginnings),
                                                   u"Playlist/SearchMode"_s);

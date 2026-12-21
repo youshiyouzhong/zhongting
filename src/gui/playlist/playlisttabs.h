@@ -40,6 +40,7 @@ class QVBoxLayout;
 namespace Fooyin {
 class ActionManager;
 class Command;
+class PopupLineEdit;
 class Playlist;
 class PlaylistController;
 class PlaylistHandler;
@@ -64,6 +65,7 @@ public:
         QString titleScript{QStringLiteral("%playlist_name%")};
         PlaylistTabPosition position{PlaylistTabPosition::Top};
         bool expand{false};
+        bool multiRow{false};
         bool showAddButton{false};
         bool showClearButton{false};
         bool showCloseButton{false};
@@ -142,6 +144,10 @@ private:
     void setupConnections();
     void setupButtons();
     void attachSearchWidget();
+    [[nodiscard]] UId playlistId(int index) const;
+    void middleClicked(int index);
+    void showEditor(int index);
+    void renamePlaylist(int index, const QString& text);
 
     void tabChanged(int index) const;
     void tabMoved(int from, int to) const;
@@ -173,6 +179,7 @@ private:
 
     QVBoxLayout* m_layout;
     SingleTabbedWidget* m_tabs;
+    QPointer<PopupLineEdit> m_editor;
     QPointer<FyWidget> m_tabsWidget;
     QPointer<QWidget> m_searchWidget;
     QPointer<QWidget> m_buttonsWidget;
