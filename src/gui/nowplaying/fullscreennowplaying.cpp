@@ -156,6 +156,12 @@ constexpr double PaleChromaticShare = 0.06;
 constexpr float AccentNeutralHue = 0.06F;
 /*! The chrome rim used when the artwork carries no colour at all, so the pressing stays a silver disc. */
 const QColor AccentChrome{206, 208, 218};
+/*!
+ * Mean brightness (0-255) below which a sleeve reads as dark, and its pressing is pressed as a dark
+ * vinyl rather than as the white vinyl a light page otherwise uses. A black sleeve on a white deck is a
+ * real record on a real platter, which is how an album that looks black should turn out.
+ */
+constexpr double PressDarkLuma = 100.0;
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -705,7 +711,8 @@ void Turntable::refreshAccent()
 {
     // With no artwork there is nothing to sample, so the record takes the theme's accent instead: the
     // page, the pressing and the drawer then stay in one colour family.
-    m_accent = pageColours().accent;
+    m_accent    = pageColours().accent;
+    m_pressDark = false;
 
     if(m_cover.isNull()) {
         return;
@@ -731,10 +738,15 @@ void Turntable::refreshAccent()
     double neutralWeight{0.0};
     double neutralPixels{0.0};
     double chromaticPixels{0.0};
+    double lumaSum{0.0};
 
     for(int y{0}; y < sample.height(); ++y) {
         for(int x{0}; x < sample.width(); ++x) {
             const QColor pixel{sample.pixel(x, y)};
+
+            // The mean brightness of the sleeve decides whether the pressing is dark vinyl. It has to
+            // include the pixels too dark to vote, because on a black sleeve those are the sleeve.
+            lumaSum += (0.299 * pixel.redF()) + (0.587 * pixel.greenF()) + (0.114 * pixel.blueF());
 
             const float value = pixel.valueF();
             if(value < AccentMinValue) {
@@ -783,6 +795,9 @@ void Turntable::refreshAccent()
             chromaticPixels += 1.0;
         }
     }
+
+    const double pixelCount = static_cast<double>(AccentSampleSide) * AccentSampleSide;
+    m_pressDark             = ((lumaSum / pixelCount) * 255.0) < PressDarkLuma;
 
     if((chromaticPixels <= 0.0) && (neutralWeight <= 0.0)) {
         // Monochrome or placeholder artwork: a chrome rim suits the pressing better than an arbitrary hue.
@@ -1101,6 +1116,10 @@ void Turntable::buildRecordCache()
     const qreal discR                = geometry.discRadius;
     const QColor accent              = m_accent;
     const bool light                 = pageColours().lightPage();
+    // A pale pressing is white vinyl, which only a light page and a bright sleeve together produce. A
+    // dark sleeve is pressed as dark vinyl even on a light page, so the disc reads the way the album
+    // looks: a black record on a white deck.
+    const bool palePress = light && !m_pressDark;
 
     const qreal pad = std::max(6.0, side * 0.014);
     const QSizeF areaSize{2.0 * (discR + pad), 2.0 * (discR + pad)};
@@ -1126,7 +1145,7 @@ void Turntable::buildRecordCache()
     // at the spindle and deepest at the rim, so the disc still belongs to the cover without turning into
     // a dark disc on a white machine.
     QRadialGradient body{QPointF{0.0, 0.0}, discR * 1.02};
-    if(light) {
+    if(palePress) {
         body.setColorAt(0.00, pastelWash(accent, 0.08, 0.990));
         body.setColorAt(0.55, pastelWash(accent, 0.16, 0.968));
         body.setColorAt(0.86, pastelWash(accent, 0.26, 0.940));
@@ -1142,7 +1161,7 @@ void Turntable::buildRecordCache()
     painter.setBrush(body);
     painter.drawEllipse(QPointF{0.0, 0.0}, discR, discR);
 
-    if(light) {
+    if(palePress) {
         // The band between the artwork and the rim carries the cover as a gradient rather than one flat
         // tint: palest where the lamp lands at the upper left, deepest at the lower right, so the colour
         // runs across the pressing. It is part of the vinyl, so it turns with the record.
@@ -1176,9 +1195,9 @@ void Turntable::buildRecordCache()
         const qreal size  = discR * (0.05 + (0.15 * rng.generateDouble()));
         const QPointF at{std::cos(angle) * dist, std::sin(angle) * dist};
         const bool lighter = rng.bounded(100) < 55;
-        const QColor tint
-            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? accent.lighter(196) : QColor{0, 0, 0});
-        const int alpha = (light ? 7 : 11) + static_cast<int>(rng.generateDouble() * (light ? 13 : 20));
+        const QColor tint  = palePress ? (lighter ? QColor{255, 255, 255} : accent)
+                                       : (lighter ? accent.lighter(196) : QColor{0, 0, 0});
+        const int alpha    = (palePress ? 7 : 11) + static_cast<int>(rng.generateDouble() * (palePress ? 13 : 20));
 
         QRadialGradient spot{at, size};
         spot.setColorAt(0.0, QColor{tint.red(), tint.green(), tint.blue(), lighter ? alpha : alpha + 5});
@@ -1195,8 +1214,8 @@ void Turntable::buildRecordCache()
         const int alpha    = 9 + static_cast<int>(rng.generateDouble() * 22);
         const bool lighter = rng.bounded(100) < 60;
 
-        const QColor speckTint
-            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? QColor{255, 255, 255} : QColor{0, 0, 0});
+        const QColor speckTint = palePress ? (lighter ? QColor{255, 255, 255} : accent)
+                                           : (lighter ? QColor{255, 255, 255} : QColor{0, 0, 0});
         painter.setPen(QPen{QColor{speckTint.red(), speckTint.green(), speckTint.blue(), alpha}, 1.0});
         painter.drawPoint(at);
     }
@@ -1209,8 +1228,8 @@ void Turntable::buildRecordCache()
         const qreal span   = 16.0 + (rng.generateDouble() * 62.0);
         const int alpha    = 26 + static_cast<int>(rng.generateDouble() * 30);
         const bool lighter = rng.bounded(100) < 70;
-        const QColor tint
-            = light ? (lighter ? QColor{255, 255, 255} : accent) : (lighter ? accent.lighter(205) : QColor{0, 0, 0});
+        const QColor tint  = palePress ? (lighter ? QColor{255, 255, 255} : accent)
+                                       : (lighter ? accent.lighter(205) : QColor{0, 0, 0});
 
         painter.setPen(QPen{QColor{tint.red(), tint.green(), tint.blue(), alpha},
                             std::max(1.0, side * (0.0016 + (rng.generateDouble() * 0.0022)))});
@@ -1222,14 +1241,14 @@ void Turntable::buildRecordCache()
 
     QRadialGradient vignette{QPointF{0.0, 0.0}, discR};
     vignette.setColorAt(0.70, QColor{0, 0, 0, 0});
-    vignette.setColorAt(1.00, light ? withAlpha(pastelWash(accent, 0.42, 0.880), 46) : QColor{0, 0, 0, 62});
+    vignette.setColorAt(1.00, palePress ? withAlpha(pastelWash(accent, 0.42, 0.880), 46) : QColor{0, 0, 0, 62});
     painter.setPen(Qt::NoPen);
     painter.setBrush(vignette);
     painter.drawEllipse(QPointF{0.0, 0.0}, discR, discR);
 
     // Grooves, tightening towards the rim.
     painter.setBrush(Qt::NoBrush);
-    const QColor grooveTint = light ? pastelWash(accent, 0.55, 0.870) : accent.lighter(145);
+    const QColor grooveTint = palePress ? pastelWash(accent, 0.55, 0.870) : accent.lighter(145);
     const qreal grooveStart = (geometry.labelDia / 2.0) + (geometry.discDia * 0.012);
     const qreal grooveEnd   = discR - (geometry.discDia * 0.005);
     int grooveIndex{0};
@@ -1238,7 +1257,7 @@ void Turntable::buildRecordCache()
         const qreal t = (grooveRadius - grooveStart) / (grooveEnd - grooveStart);
 
         painter.setPen(QPen{QColor{grooveTint.red(), grooveTint.green(), grooveTint.blue(),
-                                   (grooveIndex % 3 == 0) ? (light ? 18 : 22) : (light ? 10 : 12)},
+                                   (grooveIndex % 3 == 0) ? (palePress ? 18 : 22) : (palePress ? 10 : 12)},
                             1.0});
         painter.drawEllipse(QPointF{0.0, 0.0}, grooveRadius, grooveRadius);
         grooveRadius += geometry.discDia * (0.0125 - (0.0070 * t));
@@ -1246,10 +1265,11 @@ void Turntable::buildRecordCache()
 
     const QRectF discRect{-discR, -discR, discR * 2.0, discR * 2.0};
 
-    // Pressing edge: a rim so the record separates from the platter. Under a light page that rim is a
-    // deeper tint of the pressing rather than a black line, which would cut the white vinyl in two.
-    const QColor rimTone = light ? withAlpha(pastelWash(accent, 0.68, 0.780), 120) : QColor{0, 0, 0, 130};
-    painter.setPen(QPen{rimTone, std::max(1.4, side * (light ? 0.0034 : 0.0030))});
+    // Pressing edge: a rim so the record separates from the platter. On a white pressing that rim is a
+    // deeper tint of the vinyl rather than a black line, which would cut it in two.
+    const QColor rimTone
+        = palePress ? withAlpha(pastelWash(accent, 0.68, 0.780), 120) : withAlpha(accent.darker(190), 150);
+    painter.setPen(QPen{rimTone, std::max(1.4, side * (palePress ? 0.0034 : 0.0030))});
     painter.drawEllipse(QPointF{0.0, 0.0}, discR - 0.8, discR - 0.8);
 
     // ...a silver top edge catching the light on the upper left...
@@ -1266,8 +1286,8 @@ void Turntable::buildRecordCache()
     painter.save();
     painter.translate(discRect.center());
     painter.rotate(318.0);
-    const QColor markTone = light ? pastelWash(accent, 0.60, 0.760) : accent.lighter(165);
-    painter.setPen(QPen{QColor{markTone.red(), markTone.green(), markTone.blue(), light ? 130 : 110}, 1.0});
+    const QColor markTone = palePress ? pastelWash(accent, 0.60, 0.760) : accent.lighter(165);
+    painter.setPen(QPen{QColor{markTone.red(), markTone.green(), markTone.blue(), palePress ? 130 : 110}, 1.0});
     for(int mark{0}; mark < 7; ++mark) {
         painter.rotate(5.0);
         painter.drawLine(QPointF{discR - (side * 0.010), 0.0}, QPointF{discR - 0.8, 0.0});
@@ -1320,13 +1340,13 @@ void Turntable::buildLabelCaches()
     const TurntableGeometry geometry = turntableGeometry(QRectF{rect()});
     const qreal side                 = geometry.plateSide;
     const qreal labelDia             = geometry.labelDia;
-    const bool light                 = pageColours().lightPage();
+    const bool palePress             = pageColours().lightPage() && !m_pressDark;
     const qreal dpr                  = devicePixelRatioF();
 
-    m_labelSide     = side;
-    m_labelAccent   = m_accent;
-    m_labelLight    = light;
-    m_labelCoverKey = m_cover.isNull() ? -1 : m_cover.cacheKey();
+    m_labelSide      = side;
+    m_labelAccent    = m_accent;
+    m_labelPalePress = palePress;
+    m_labelCoverKey  = m_cover.isNull() ? -1 : m_cover.cacheKey();
 
     // The artwork is cropped and scaled once. Rotating a ready label is a translate, where rotating a
     // full-size cover meant resampling the whole painting on every frame.
@@ -1396,8 +1416,8 @@ void Turntable::buildLabelCaches()
     painter.drawPath(labelPath);
 
     // On a white pressing the label needs a printed edge of its own: a deep ring in the artwork's colour
-    // separates the cover from the pale vinyl, where a black vinyl carries that edge by contrast alone.
-    if(light) {
+    // separates the cover from the pale vinyl, where a dark vinyl carries that edge by contrast alone.
+    if(palePress) {
         const QColor ringTone = pastelWash(m_accent, 0.60, 0.360);
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen{ringTone, std::max(1.6, side * 0.0100)});
@@ -1525,7 +1545,7 @@ void Turntable::paintEvent(QPaintEvent* event)
     // Rim, rim shadow and the printed edge a pale pressing needs never move, so they are painted once
     // into a single overlay instead of three filled paths on every rotation frame.
     if(m_labelOverlayCache.isNull() || !qFuzzyCompare(m_labelSide, side) || m_labelAccent != m_accent
-       || m_labelLight != lightPage) {
+       || m_labelPalePress != (lightPage && !m_pressDark)) {
         buildLabelCaches();
     }
 

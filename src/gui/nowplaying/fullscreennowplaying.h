@@ -113,6 +113,9 @@ private:
     /*! Label rim, rim shadow and the printed edge a pale pressing needs, all fixed in place. */
     QPixmap m_labelOverlayCache;
     QColor m_accent;
+    /*! The artwork reads as dark, so the pressing is a dark vinyl rather than white vinyl.
+     *  Decided from the cover's own brightness, not from the page theme. */
+    bool m_pressDark{false};
     Settings::Gui::Internal::AccentBias m_accentBias{Settings::Gui::Internal::AccentBias::Vivid};
     qreal m_recordSide;
     qreal m_sheenSide{0.0};
@@ -120,7 +123,7 @@ private:
     bool m_sheenLight{false};
     qreal m_labelSide{0.0};
     QColor m_labelAccent;
-    bool m_labelLight{false};
+    bool m_labelPalePress{false};
     qint64 m_labelCoverKey{-1};
 
     QTimer* m_spinTimer;
