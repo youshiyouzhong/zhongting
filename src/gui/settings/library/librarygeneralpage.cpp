@@ -21,6 +21,7 @@
 
 #include "core/internalcoresettings.h"
 #include "gui/dialog/libraryexclusionsdialog.h"
+#include "internalguisettings.h"
 #include "librarymodel.h"
 
 #include <core/coresettings.h>
@@ -148,6 +149,7 @@ private:
     QLineEdit* m_restrictTypes;
     QLineEdit* m_excludeTypes;
 
+    QCheckBox* m_rememberLastLibrary;
     QCheckBox* m_autoRefresh;
     QCheckBox* m_monitorLibraryDirectories;
     QCheckBox* m_monitorTrackFiles;
@@ -166,6 +168,7 @@ LibraryGeneralPageWidget::LibraryGeneralPageWidget(LibraryManager* libraryManage
     , m_configureSource{new QToolButton(this)}
     , m_restrictTypes{new QLineEdit(this)}
     , m_excludeTypes{new QLineEdit(this)}
+    , m_rememberLastLibrary{new QCheckBox(tr("Restore the last selected library on startup"), this)}
     , m_autoRefresh{new QCheckBox(tr("Auto refresh on startup"), this)}
     , m_monitorLibraryDirectories{new QCheckBox(tr("Monitor library directories"), this)}
     , m_monitorTrackFiles{new QCheckBox(tr("Monitor track files"), this)}
@@ -272,6 +275,7 @@ LibraryGeneralPageWidget::LibraryGeneralPageWidget(LibraryManager* libraryManage
         m_libraryView->addCustomTool(flatpakHelp);
     }
 
+    mainLayout->addWidget(m_rememberLastLibrary, row++, 0, 1, 2);
     mainLayout->addWidget(fileTypesGroup, row++, 0, 1, 2);
     mainLayout->addWidget(scanningGroup, row, 0);
     mainLayout->addWidget(availabilityGroup, row++, 1);
@@ -303,6 +307,8 @@ void LibraryGeneralPageWidget::load()
     m_restrictTypes->setText(restrictExtensions.join(u';'));
     m_excludeTypes->setText(excludeExtensions.join(u';'));
 
+    m_rememberLastLibrary->setChecked(
+        m_settings->fileValue(Settings::Gui::Internal::RememberLastLibrary, false).toBool());
     m_autoRefresh->setChecked(m_settings->value<Settings::Core::AutoRefresh>());
     m_monitorLibraryDirectories->setChecked(m_settings->value<Settings::Core::Internal::MonitorLibraryDirectories>());
     m_monitorTrackFiles->setChecked(m_settings->value<Settings::Core::Internal::MonitorTrackFiles>());
@@ -321,6 +327,7 @@ void LibraryGeneralPageWidget::apply()
     m_settings->fileSet(Settings::Core::Internal::LibraryExcludeTypes,
                         m_excludeTypes->text().split(u';', Qt::SkipEmptyParts));
 
+    m_settings->fileSet(Settings::Gui::Internal::RememberLastLibrary, m_rememberLastLibrary->isChecked());
     m_settings->set<Settings::Core::AutoRefresh>(m_autoRefresh->isChecked());
     m_settings->set<Settings::Core::Internal::MonitorLibraryDirectories>(m_monitorLibraryDirectories->isChecked());
     m_settings->set<Settings::Core::Internal::MonitorTrackFiles>(m_monitorTrackFiles->isChecked());
@@ -333,6 +340,7 @@ void LibraryGeneralPageWidget::reset()
     m_settings->fileRemove(Settings::Core::Internal::LibraryRestrictTypes);
     m_settings->fileRemove(Settings::Core::Internal::LibraryExcludeTypes);
 
+    m_settings->fileSet(Settings::Gui::Internal::RememberLastLibrary, false);
     m_settings->reset<Settings::Core::AutoRefresh>();
     m_settings->reset<Settings::Core::Internal::MonitorLibraryDirectories>();
     m_settings->reset<Settings::Core::Internal::MonitorTrackFiles>();
@@ -473,6 +481,11 @@ void LibraryGeneralPageWidget::confirmConnectionRemoval()
     auto* question = new QMessageBox{QMessageBox::Question, title, message, QMessageBox::Yes | QMessageBox::No, this};
     question->setAttribute(Qt::WA_DeleteOnClose);
     question->setTextFormat(Qt::PlainText);
+    question->setInformativeText(
+        single ? tr("Removing this connection will leave tracks from the associated library in local fooyin "
+                    "playlists, but they will no longer be playable, even if the library is added again.")
+               : tr("Removing these connections will leave tracks from the associated libraries in local fooyin "
+                    "playlists, but they will no longer be playable, even if the libraries are added again."));
     question->setDefaultButton(QMessageBox::No);
 
     QObject::connect(question, &QDialog::finished, this, [this, connections = std::move(connections)](int result) {
