@@ -36,7 +36,7 @@
 
 - **Dependencies:** Add QtKeychain as a required dependency
 
-## [0.16.2](https://github.com/youshiyouzhong/zhongting/releases/tag/v0.16.2) (2026-12-21)
+## [0.16.2](https://github.com/youshiyouzhong/zhongting/releases/tag/v0.16.2) (2026-12-22)
 
 ### 终听改进
 
@@ -96,6 +96,18 @@
   - 播放列表跟随播放只在真正切歌时移动，不再每次状态刷新都跳转
 - **设置**
   - 设置页恢复「通用」为第一个分类
+
+### 同步上游 fooyin 至 20f31c64a
+
+- **Subsonic / Navidrome 音乐库**
+  - 新增 Subsonic 插件，可连接 Subsonic 或 Navidrome 服务器，填写地址、用户名与密码即可测试连接；服务器不支持新式认证时可勾选「旧版认证」
+  - 连接后可选择挂载的音乐目录与服务器播放列表，曲目以远程条目入库存放，封面与流地址在播放时按需解析
+- **音乐库切换**
+  - 音乐库菜单可直接切换当前音乐库，不必打开布局部件
+- **其他修复**
+  - 远程音乐库删除后重新添加时保留原库身份，不再被当成全新库重建关联
+  - 快捷键分类改用完整路径区分，不同分类下的同名快捷键不再互相串号
+  - 广播浏览器修正启动时的滚动位置，并更新备用 API 服务器地址
 
 ## [0.16.2](https://github.com/fooyin/fooyin/releases/tag/v0.16.2) (2026-12-14)
 
