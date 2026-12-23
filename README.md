@@ -83,6 +83,8 @@
 - Discord Rich Presence（支持封面）
 - 运行服务：从播放器启动外部程序
 
+Official plugins are also available separately for [libvgm](https://github.com/fooyin/fooyin-plugin-libvgm) and [vgmstream](https://github.com/fooyin/fooyin-plugin-vgmstream).
+
 ## 平台支持
 
 - **Windows**：主要开发与验证平台（Qt 6 + MSVC，x64 / arm64）

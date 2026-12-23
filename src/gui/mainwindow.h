@@ -67,6 +67,7 @@ public:
     void raiseWindow();
     void toggleVisibility();
     void exit();
+    bool openFooyinFile(const QUrl& url);
 
     /*! Steps the window out of the way while the full screen player runs, and brings it back once the
      *  player closes. The previous maximised or normal state is restored. */
@@ -89,6 +90,7 @@ public:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 Q_SIGNALS:
+    void layoutImportRequested(const QString& filepath);
     void pluginInstallRequested(const QString& filepath);
 
 protected:

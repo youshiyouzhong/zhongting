@@ -19,6 +19,7 @@
 
 #include "pluginspage.h"
 
+#include "guiapplication.h"
 #include "plugininstallhandler.h"
 #include "pluginsettingsregistry.h"
 #include "pluginsmodel.h"
@@ -215,7 +216,7 @@ void PluginPageWidget::apply()
     }
     m_model->apply(disabledIdentifiers);
 
-    PluginInstall::promptForRestart(this, tr("Plugins Changed"));
+    GuiApplication::promptForRestart(this, tr("Plugins Changed"));
 }
 
 void PluginPageWidget::finish()
@@ -235,7 +236,7 @@ void PluginPageWidget::changeEvent(QEvent* event)
 
 void PluginPageWidget::dragEnterEvent(QDragEnterEvent* event)
 {
-    if(!PluginInstall::fileFromMimeData(event->mimeData(), PluginInstall::DropTarget::PluginsPage).isEmpty()) {
+    if(!PluginInstall::fileFromMimeData(event->mimeData()).isEmpty()) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
     }
@@ -243,7 +244,7 @@ void PluginPageWidget::dragEnterEvent(QDragEnterEvent* event)
 
 void PluginPageWidget::dragMoveEvent(QDragMoveEvent* event)
 {
-    if(!PluginInstall::fileFromMimeData(event->mimeData(), PluginInstall::DropTarget::PluginsPage).isEmpty()) {
+    if(!PluginInstall::fileFromMimeData(event->mimeData()).isEmpty()) {
         event->setDropAction(Qt::CopyAction);
         event->accept();
     }
@@ -251,7 +252,7 @@ void PluginPageWidget::dragMoveEvent(QDragMoveEvent* event)
 
 void PluginPageWidget::dropEvent(QDropEvent* event)
 {
-    const QString filepath = PluginInstall::fileFromMimeData(event->mimeData(), PluginInstall::DropTarget::PluginsPage);
+    const QString filepath = PluginInstall::fileFromMimeData(event->mimeData());
     if(filepath.isEmpty()) {
         event->ignore();
         return;

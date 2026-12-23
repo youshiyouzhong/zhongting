@@ -19,7 +19,8 @@
 
 #include "plugininstallhandler.h"
 
-#include <core/application.h>
+#include "guiapplication.h"
+
 #include <core/corepaths.h>
 #include <core/plugins/plugininstaller.h>
 
@@ -40,6 +41,8 @@ QString installErrorText(PluginInstaller::InstallError error)
     using PluginInstaller::InstallError;
 
     switch(error) {
+        case InstallError::Cancelled:
+            return {};
         case InstallError::AlreadyInstalled:
             return QCoreApplication::translate("Fooyin::PluginPageWidget", "This plugin is already installed.");
         case InstallError::SameVersionInstalled:
@@ -83,7 +86,7 @@ QString installErrorText(PluginInstaller::InstallError error)
 }
 } // namespace
 
-QString fileFromMimeData(const QMimeData* mimeData, DropTarget target)
+QString fileFromMimeData(const QMimeData* mimeData)
 {
     if(!mimeData || !mimeData->hasUrls()) {
         return {};
@@ -101,33 +104,30 @@ QString fileFromMimeData(const QMimeData* mimeData, DropTarget target)
     }
 
     const QString suffix = file.suffix().toLower();
-    if(suffix == "fyplugin"_L1) {
-        return filepath;
-    }
-    if(target == DropTarget::PluginsPage && (suffix == "zip"_L1 || QLibrary::isLibrary(filepath))) {
+    if(suffix == "fyplugin"_L1 || suffix == "zip"_L1 || QLibrary::isLibrary(filepath)) {
         return filepath;
     }
 
     return {};
 }
 
-void promptForRestart(QWidget* parent, const QString& title)
-{
-    QMessageBox message{
-        QMessageBox::Question, title,
-        QCoreApplication::translate("Fooyin::PluginPageWidget", "Restart for changes to take effect. Restart now?"),
-        QMessageBox::Yes | QMessageBox::No, parent};
-    if(message.exec() == QMessageBox::Yes) {
-        Application::restart();
-    }
-}
-
 std::unique_ptr<PluginInfo> install(const QString& filepath, QWidget* parent, bool promptRestart)
 {
     bool updating{false};
     bool reinstalling{false};
+
+    const auto confirmInstall = [parent, &filepath] {
+        QMessageBox prompt{QMessageBox::Warning,
+                           QCoreApplication::translate("Fooyin::PluginPageWidget", "Install Plugin"),
+                           QCoreApplication::translate("Fooyin::PluginPageWidget", "Install ‘%1’?").arg(filepath),
+                           QMessageBox::Yes | QMessageBox::Cancel, parent};
+        prompt.setTextFormat(Qt::PlainText);
+        prompt.setDefaultButton(QMessageBox::Cancel);
+        return prompt.exec() == QMessageBox::Yes;
+    };
+
     const QString pluginsPath = Core::userPluginsPath();
-    auto installResult        = PluginInstaller::install(filepath, pluginsPath, false);
+    auto installResult        = PluginInstaller::install(filepath, pluginsPath, false, confirmInstall);
     if(!installResult
        && (installResult.error() == PluginInstaller::InstallError::AlreadyInstalled
            || installResult.error() == PluginInstaller::InstallError::SameVersionInstalled)) {
@@ -150,6 +150,9 @@ std::unique_ptr<PluginInfo> install(const QString& filepath, QWidget* parent, bo
     }
 
     if(!installResult) {
+        if(installResult.error() == PluginInstaller::InstallError::Cancelled) {
+            return {};
+        }
         QMessageBox::critical(parent,
                               QCoreApplication::translate("Fooyin::PluginPageWidget", "Plugin Installation Failed"),
                               installErrorText(installResult.error()));
@@ -164,7 +167,7 @@ std::unique_ptr<PluginInfo> install(const QString& filepath, QWidget* parent, bo
         else if(updating) {
             title = QCoreApplication::translate("Fooyin::PluginPageWidget", "Plugin Updated");
         }
-        promptForRestart(parent, title);
+        GuiApplication::promptForRestart(parent, title);
     }
 
     return std::move(*installResult);
