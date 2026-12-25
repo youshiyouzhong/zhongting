@@ -182,6 +182,15 @@
 - **修复**
   - 修复文件操作后播放列表出现重复曲目的问题
 
+### 同步上游 fooyin 至 400c61be7
+
+- **Jellyfin 音乐库**
+  - 新增 Jellyfin 插件，可连接自建 Jellyfin 服务器，支持地址与账号登录、Quick Connect 扫码授权、服务器发现，挂载后曲目以远程条目入库存放，封面与流地址在播放时按需解析
+- **网络层**
+  - 核心网络请求与回复抽成可复用的 `NetworkRequest` / `NetworkReply`，远程库、Subsonic 与 Jellyfin 共用同一套请求管线
+- **界面**
+  - 密码框的显示/隐藏切换统一成一套公共实现，网络代理页与 scrobbler 服务页改用它，不再各自维护重复代码
+
 ## [0.16.2](https://github.com/fooyin/fooyin/releases/tag/v0.16.2) (2026-12-14)
 
 ### Improvements
