@@ -88,6 +88,7 @@
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
+#include <QThread>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -3301,54 +3302,139 @@ void FullScreenNowPlaying::editTrackInfo()
 
 void FullScreenNowPlaying::finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName)
 {
+    // Stopping playback can blank the page's current track, so the song being edited is held here for
+    // the sidecar migration and for matching the drawer row afterwards.
+    const Track original{m_track};
     Track updated{edited};
+
+    QString target;
 
     if(renameWanted && !updated.filepath().isEmpty()) {
         const QFileInfo info{updated.filepath()};
         const QString extension   = info.suffix();
         const QString fileNameExt = extension.isEmpty() ? newName : QStringLiteral("%1.%2").arg(newName, extension);
-        const QString target      = QDir{info.absolutePath()}.filePath(fileNameExt);
+        const QString candidate   = QDir{info.absolutePath()}.filePath(fileNameExt);
 
-        if(QDir::cleanPath(target) != QDir::cleanPath(updated.filepath())) {
-            bool mayRename = true;
+        if(QDir::cleanPath(candidate) != QDir::cleanPath(updated.filepath())) {
+            target = candidate;
 
             if(QFileInfo::exists(target)) {
-                mayRename
+                const bool overwrite
                     = QMessageBox::question(this, QStringLiteral("文件名已存在"),
                                             QStringLiteral("同一文件夹里已经有「%1」，要覆盖它吗？").arg(fileNameExt),
                                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
                    == QMessageBox::Yes;
 
-                // QFile::rename never overwrites, so a confirmed replacement is a removal first.
-                if(mayRename) {
-                    mayRename = QFile::remove(target);
+                if(!overwrite) {
+                    target.clear();
                 }
-            }
-
-            if(mayRename) {
-                QFile file{updated.filepath()};
-                if(file.rename(target)) {
-                    updated.setFilePath(target);
-                }
-                else {
+                // QFile::rename never overwrites, so a confirmed replacement is a removal first. If the
+                // file cannot be removed it is in use elsewhere, and the rename below reports that.
+                else if(!QFile::remove(target)) {
                     QMessageBox::warning(this, QStringLiteral("重命名失败"),
-                                         QStringLiteral("标签已保存，但文件改名没有成功：%1").arg(file.errorString()));
+                                         QStringLiteral("无法覆盖已有的「%1」，它正被其他程序使用。").arg(fileNameExt));
+                    target.clear();
                 }
             }
         }
     }
 
-    if(updated.filepath() != m_track.filepath()) {
-        migrateTrackSidecars(m_track, updated);
-        m_library->updateTrackMetadata({updated});
+    if(target.isEmpty()) {
+        if(updated.filepath() != original.filepath()) {
+            migrateTrackSidecars(original, updated);
+            m_library->updateTrackMetadata({updated});
+        }
+        applyEditedTrack(original, updated);
+        return;
     }
 
-    applyEditedTrack(updated);
+    // The decoder keeps the file open for as long as it is loaded, and Windows refuses to move an open
+    // file. Stopping playback releases it, so the song is stopped first and picked up again afterwards.
+    const Track playingTrack = m_playerController->currentTrack();
+    const bool isPlaying     = playingTrack.isValid() && playingTrack.sameIdentityAs(updated)
+                            && m_playerController->playState() != Player::PlayState::Stopped;
+
+    uint64_t resumePosition{0};
+
+    if(isPlaying) {
+        QMessageBox box{
+            QMessageBox::Question, QStringLiteral("这首歌正在播放"),
+            QStringLiteral("「%1」正在播放，播放器占着这个文件，改名之前需要先停止播放。\n"
+                           "改完会从当前位置接着播放。")
+                .arg(m_track.title().isEmpty() ? QFileInfo{m_track.filepath()}.completeBaseName() : m_track.title()),
+            QMessageBox::NoButton, this};
+        auto* renameButton = box.addButton(QStringLiteral("停止播放并改名"), QMessageBox::AcceptRole);
+        box.addButton(QStringLiteral("只保存标签"), QMessageBox::RejectRole);
+        box.exec();
+
+        if(box.clickedButton() != renameButton) {
+            // The tags are already written, so the edit is kept even though the name is not changed.
+            applyEditedTrack(original, edited);
+            return;
+        }
+
+        resumePosition = m_playerController->currentPosition();
+        m_playerController->stop();
+    }
+
+    const QString source = updated.filepath();
+    QString error;
+
+    // The release happens on the engine thread, so the move is retried briefly instead of being treated
+    // as a failure on the first attempt.
+    for(int attempt{0}; attempt < 24; ++attempt) {
+        QFile file{source};
+        if(file.rename(target)) {
+            error.clear();
+            break;
+        }
+
+        error = file.errorString();
+        QThread::msleep(50);
+    }
+
+    if(!error.isEmpty()) {
+        QMessageBox::warning(this, QStringLiteral("重命名失败"),
+                             QStringLiteral("标签已保存，但文件改名没有成功：%1").arg(error));
+
+        if(isPlaying) {
+            m_playerController->play();
+        }
+
+        applyEditedTrack(original, edited);
+        return;
+    }
+
+    updated.setFilePath(target);
+
+    // The lyric file and remembered lyric offset follow the audio, and the controller has to learn the
+    // new path before playback is resumed or it would reopen the old name.
+    migrateTrackSidecars(original, updated);
+
+    if(isPlaying) {
+        m_playerController->updateCurrentTrack(updated);
+    }
+
+    m_library->updateTrackMetadata({updated});
+    applyEditedTrack(original, updated);
+
+    if(isPlaying) {
+        m_playerController->play();
+
+        if(resumePosition > 0) {
+            // Playback starts before the new file is decoded, so the position is restored a moment later.
+            QTimer::singleShot(600, this, [this, resumePosition] {
+                if(m_playerController->playState() != Player::PlayState::Stopped) {
+                    m_playerController->seek(resumePosition);
+                }
+            });
+        }
+    }
 }
 
-void FullScreenNowPlaying::applyEditedTrack(const Track& edited)
+void FullScreenNowPlaying::applyEditedTrack(const Track& previous, const Track& edited)
 {
-    const QString previousPath = m_track.uniqueFilepath();
+    const QString previousPath = previous.uniqueFilepath();
 
     m_track = edited;
     updateTrackInfo();

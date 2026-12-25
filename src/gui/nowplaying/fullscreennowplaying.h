@@ -239,7 +239,7 @@ private:
      *  failure is reported instead of being swallowed: the tags stay written either way. */
     void finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName);
     /*! Brings the page in line with a track whose tags, and possibly path, were just changed. */
-    void applyEditedTrack(const Track& edited);
+    void applyEditedTrack(const Track& previous, const Track& edited);
     /*! Carries the sidecar lyric file and the remembered lyric offset over to a renamed file. */
     void migrateTrackSidecars(const Track& before, const Track& after);
 
