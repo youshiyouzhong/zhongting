@@ -403,6 +403,8 @@ set(SOURCES
     nowplaying/lyricssearchdialog.h
     nowplaying/simplifiedchinese.cpp
     nowplaying/simplifiedchinese.h
+    nowplaying/trackinfodialog.cpp
+    nowplaying/trackinfodialog.h
     nowplayingoutput/nowplayingoutputpage.cpp
     nowplayingoutput/nowplayingoutputpage.h
     nowplayingoutput/nowplayingoutputservice.cpp

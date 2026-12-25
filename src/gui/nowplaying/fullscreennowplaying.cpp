@@ -24,6 +24,7 @@
 #include "lyricsparser.h"
 #include "lyricssearchdialog.h"
 #include "pagecolours.h"
+#include "trackinfodialog.h"
 
 #include <core/coresettings.h>
 #include <core/library/musiclibrary.h>
@@ -1874,6 +1875,9 @@ void FullScreenNowPlaying::buildUi()
     m_title = new QLabel{this};
     m_title->setFont(titleFont);
     m_title->setAlignment(Qt::AlignHCenter);
+    // Double clicking the heading opens the tag editor for this song, which is where a listener who
+    // wants to fix a wrong title would aim anyway.
+    m_title->installEventFilter(this);
 
     // Artist and album share one line, so the heading takes two rows instead of three and the lyrics
     // sit right below it instead of a screenful away.
@@ -2125,9 +2129,10 @@ void FullScreenNowPlaying::buildShortcutPanel()
              {"[ / ]", "歌词提前 / 延后 50 毫秒"},
              {"↑ / ↓", "音量 ±5%"},
              {"M", "静音切换"},
+             {"E / 双击歌名", "编辑歌曲信息（可同时改名）"},
              {"滚轮", "进度 ±5 秒 · 音量 ±5%"},
              {"F11 / 双击画面", "全屏切换"},
-             {"右键封面", "查看大图 / 另存 / 更换封面"},
+             {"右键封面", "查看大图 / 另存 / 更换封面 / 编辑信息"},
              {"Esc", "退出正在播放"}};
 
     QFont keyFont{font()};
@@ -3230,14 +3235,16 @@ void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
 {
     QMenu menu{this};
 
-    QAction* view = menu.addAction(QStringLiteral("查看大图"));
-    QAction* save = menu.addAction(QStringLiteral("另存封面…"));
-    QAction* set  = menu.addAction(QStringLiteral("更换封面…"));
+    QAction* view   = menu.addAction(QStringLiteral("查看大图"));
+    QAction* save   = menu.addAction(QStringLiteral("另存封面…"));
+    QAction* set    = menu.addAction(QStringLiteral("更换封面…"));
+    QAction* rename = menu.addAction(QStringLiteral("编辑歌曲信息…"));
 
     const bool hasCover = !m_cover.isNull() && m_hasArtwork;
     view->setEnabled(hasCover);
     save->setEnabled(hasCover);
     set->setEnabled(m_track.isValid() && m_library != nullptr);
+    rename->setEnabled(m_track.isValid() && m_library != nullptr);
 
     QAction* chosen = menu.exec(m_turntable->mapToGlobal(pos));
 
@@ -3249,6 +3256,168 @@ void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
     }
     else if(chosen == set) {
         attachCoverImage();
+    }
+    else if(chosen == rename) {
+        editTrackInfo();
+    }
+}
+
+void FullScreenNowPlaying::editTrackInfo()
+{
+    if(!m_track.isValid() || !m_library) {
+        return;
+    }
+
+    TrackInfoDialog dialog{m_track, this};
+    if(dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const Track edited      = dialog.editedTrack();
+    const bool renameWanted = dialog.renameFile();
+    const QString newName   = dialog.newFileName();
+
+    WriteRequest request = m_library->writeTrackMetadata({edited});
+
+    // A request without a future means the write already ran inline, which is what an unmanaged track
+    // gets: there is nothing to wait for.
+    if(!request.finished.isValid()) {
+        finishTrackEdit(edited, renameWanted, newName);
+        return;
+    }
+
+    QFuture<WriteResult> finished = request.finished;
+    finished.then(this, [this, edited, renameWanted, newName](const WriteResult& result) {
+        if(result.failed > 0) {
+            QMessageBox::warning(
+                this, QStringLiteral("编辑歌曲信息"),
+                QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
+            return;
+        }
+
+        finishTrackEdit(edited, renameWanted, newName);
+    });
+}
+
+void FullScreenNowPlaying::finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName)
+{
+    Track updated{edited};
+
+    if(renameWanted && !updated.filepath().isEmpty()) {
+        const QFileInfo info{updated.filepath()};
+        const QString extension   = info.suffix();
+        const QString fileNameExt = extension.isEmpty() ? newName : QStringLiteral("%1.%2").arg(newName, extension);
+        const QString target      = QDir{info.absolutePath()}.filePath(fileNameExt);
+
+        if(QDir::cleanPath(target) != QDir::cleanPath(updated.filepath())) {
+            bool mayRename = true;
+
+            if(QFileInfo::exists(target)) {
+                mayRename
+                    = QMessageBox::question(this, QStringLiteral("文件名已存在"),
+                                            QStringLiteral("同一文件夹里已经有「%1」，要覆盖它吗？").arg(fileNameExt),
+                                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
+                   == QMessageBox::Yes;
+
+                // QFile::rename never overwrites, so a confirmed replacement is a removal first.
+                if(mayRename) {
+                    mayRename = QFile::remove(target);
+                }
+            }
+
+            if(mayRename) {
+                QFile file{updated.filepath()};
+                if(file.rename(target)) {
+                    updated.setFilePath(target);
+                }
+                else {
+                    QMessageBox::warning(this, QStringLiteral("重命名失败"),
+                                         QStringLiteral("标签已保存，但文件改名没有成功：%1").arg(file.errorString()));
+                }
+            }
+        }
+    }
+
+    if(updated.filepath() != m_track.filepath()) {
+        migrateTrackSidecars(m_track, updated);
+        m_library->updateTrackMetadata({updated});
+    }
+
+    applyEditedTrack(updated);
+}
+
+void FullScreenNowPlaying::applyEditedTrack(const Track& edited)
+{
+    const QString previousPath = m_track.uniqueFilepath();
+
+    m_track = edited;
+    updateTrackInfo();
+
+    for(Track& track : m_libraryTracks) {
+        if(track.uniqueFilepath() == previousPath) {
+            track = edited;
+            break;
+        }
+    }
+
+    // The drawer row for this track was built from the old tags. Correcting that one row is enough, and
+    // a full rebuild would read the whole library back from the database for a single word.
+    if(m_trackListView) {
+        for(int row{0}; row < m_trackListView->count(); ++row) {
+            auto* item = m_trackListView->item(row);
+            if(item->data(TrackRowDelegate::FilepathRole).toString() != previousPath) {
+                continue;
+            }
+
+            const QString title
+                = edited.title().isEmpty() ? QFileInfo{edited.filepath()}.completeBaseName() : edited.title();
+            item->setText(title);
+            item->setData(TrackRowDelegate::ArtistRole, edited.artist());
+            item->setData(TrackRowDelegate::FilepathRole, edited.uniqueFilepath());
+            item->setToolTip(edited.filepath());
+            break;
+        }
+
+        updatePlayingRow();
+    }
+}
+
+void FullScreenNowPlaying::migrateTrackSidecars(const Track& before, const Track& after)
+{
+    if(before.filepath().isEmpty() || after.filepath().isEmpty()) {
+        return;
+    }
+
+    // The .lrc saved beside the audio is found by the audio's own name, so a rename would otherwise
+    // leave the lyrics behind under a name nothing looks for any more.
+    const QFileInfo beforeInfo{before.filepath()};
+    const QFileInfo afterInfo{after.filepath()};
+    const QString oldLyrics
+        = beforeInfo.absolutePath() + QStringLiteral("/") + beforeInfo.completeBaseName() + QStringLiteral(".lrc");
+    const QString newLyrics
+        = afterInfo.absolutePath() + QStringLiteral("/") + afterInfo.completeBaseName() + QStringLiteral(".lrc");
+
+    if(oldLyrics != newLyrics && QFileInfo::exists(oldLyrics) && !QFileInfo::exists(newLyrics)) {
+        QFile::rename(oldLyrics, newLyrics);
+    }
+
+    // A lyric offset earned by the song is keyed by its path, so it moves with the file.
+    const QString offsetFile = lyricOffsetFile();
+    if(offsetFile.isEmpty()) {
+        return;
+    }
+
+    const auto keyFor = [](const QString& path) {
+        return QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Md5).toHex());
+    };
+
+    const QString oldKey = keyFor(before.uniqueFilepath());
+    const QString newKey = keyFor(after.uniqueFilepath());
+
+    QSettings settings{offsetFile, QSettings::IniFormat};
+    if(oldKey != newKey && settings.contains(oldKey)) {
+        settings.setValue(newKey, settings.value(oldKey));
+        settings.remove(oldKey);
     }
 }
 
@@ -3792,6 +3961,9 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
         case Qt::Key_M:
             toggleMute();
             return;
+        case Qt::Key_E:
+            editTrackInfo();
+            return;
         case Qt::Key_BracketLeft:
             nudgeLyricOffset(-LyricOffsetStepMs);
             return;
@@ -3864,6 +4036,11 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
                     break;
             }
         }
+    }
+
+    if(inPage && widget == m_title && event->type() == QEvent::MouseButtonDblClick) {
+        editTrackInfo();
+        return true;
     }
 
     if(inPage && widget == m_seek) {

@@ -233,6 +233,16 @@ private:
     void attachCoverImage();
     void showCoverMenu(const QPoint& pos);
 
+    /*! Edits the tags of the playing track, and optionally renames its file, without leaving the page. */
+    void editTrackInfo();
+    /*! Writes the edited tags, then renames the file when asked, and refreshes the page to match. Any
+     *  failure is reported instead of being swallowed: the tags stay written either way. */
+    void finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName);
+    /*! Brings the page in line with a track whose tags, and possibly path, were just changed. */
+    void applyEditedTrack(const Track& edited);
+    /*! Carries the sidecar lyric file and the remembered lyric offset over to a renamed file. */
+    void migrateTrackSidecars(const Track& before, const Track& after);
+
     [[nodiscard]] qreal fontScale() const;
     [[nodiscard]] int trackRowHeight() const;
     void updateTrackRowMetrics();
