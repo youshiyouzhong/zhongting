@@ -52,6 +52,9 @@ struct SearchResult
     QStringList artist;
     QString album;
     QUrl imageUrl;
+    /*! True when the hit was found from the song title rather than the album name. The album field of
+     *  such a hit may legitimately differ from the track's tag, so the album match must not reject it. */
+    bool titleMatch{false};
 };
 using SearchResults = std::vector<SearchResult>;
 

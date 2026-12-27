@@ -23,6 +23,7 @@
 #include "sources/deezerartwork.h"
 #include "sources/discogsartwork.h"
 #include "sources/musicbrainzartwork.h"
+#include "sources/neteaseartwork.h"
 #include "sources/theaudiodbartwork.h"
 
 #include <core/network/networkaccessmanager.h>
@@ -61,11 +62,35 @@ ArtworkFinder::ArtworkFinder(std::shared_ptr<NetworkAccessManager> networkManage
     restoreState();
 }
 
+ArtworkFinder::~ArtworkFinder()
+{
+    for(QNetworkReply* reply : std::as_const(m_downloads)) {
+        if(reply != nullptr) {
+            reply->disconnect(this);
+            reply->abort();
+            reply->deleteLater();
+        }
+    }
+    m_downloads.clear();
+}
+
 void ArtworkFinder::findArtwork(Track::Cover type, const QString& artist, const QString& album, const QString& title)
 {
     for(const auto& source : m_sources) {
         QObject::disconnect(source, nullptr, this, nullptr);
     }
+
+    // A search that is replaced while images are still arriving must not feed the old downloads into the
+    // new result list. Aborting them here is also what lets the dialog close without leaving transfers
+    // running in the background.
+    for(QNetworkReply* reply : std::as_const(m_downloads)) {
+        if(reply != nullptr) {
+            reply->disconnect(this);
+            reply->abort();
+            reply->deleteLater();
+        }
+    }
+    m_downloads.clear();
 
     m_params = {.type = type, .artist = artist, .album = album, .title = title};
 
@@ -137,10 +162,14 @@ void ArtworkFinder::reset()
 
 void ArtworkFinder::loadDefaults()
 {
-    m_sources = {new MusicBrainzArtwork(m_networkManager.get(), m_settings, 0, true, this),
+    // NetEase is first because it is the only source that is consistently reachable from mainland
+    // China; the overseas services follow as a second opinion. Deezer sits last: its API is routinely
+    // unreachable there, and a source that times out must not delay the ones behind it.
+    m_sources = {new NeteaseArtwork(m_networkManager.get(), m_settings, -1, true, this),
+                 new TheAudioDbArtwork(m_networkManager.get(), m_settings, 0, true, this),
                  new DiscogsArtwork(m_networkManager.get(), m_settings, 1, true, this),
-                 new DeezerArtwork(m_networkManager.get(), m_settings, 2, true, this),
-                 new TheAudioDbArtwork(m_networkManager.get(), m_settings, 3, true, this)};
+                 new MusicBrainzArtwork(m_networkManager.get(), m_settings, 2, true, this),
+                 new DeezerArtwork(m_networkManager.get(), m_settings, 3, true, this)};
 }
 
 void ArtworkFinder::finishOrStartNextSource(bool forceFinish)
@@ -193,18 +222,22 @@ void ArtworkFinder::onSearchResults(const SearchResults& results)
     };
 
     for(const auto& result : results) {
-        if(!std::ranges::any_of(result.artist,
-                                [this, isSimilar](const auto& artist) { return isSimilar(m_params.artist, artist); })) {
+        if(!m_params.artist.isEmpty()
+           && !std::ranges::any_of(result.artist,
+                                   [this, isSimilar](const auto& artist) { return isSimilar(m_params.artist, artist); })) {
             continue;
         }
-        if(!isSimilar(m_params.album, result.album)) {
+        // A hit found from the song title is allowed to name a different release: a mistagged album is
+        // exactly the case where the user needs the title search to work.
+        if(!result.titleMatch && !isSimilar(m_params.album, result.album)) {
             continue;
         }
 
         Q_EMIT coverFound(result);
 
-        const QNetworkRequest req = makeNetworkRequest(result.imageUrl);
-        auto* reply               = m_downloads.emplace_back(m_networkManager->get(req));
+        QNetworkRequest req = makeNetworkRequest(result.imageUrl);
+        req.setTransferTimeout(12000);
+        auto* reply = m_downloads.emplace_back(m_networkManager->get(req));
 
         QObject::connect(reply, &QNetworkReply::downloadProgress, this,
                          [this, url = result.imageUrl](qint64 bytesReceived, qint64 bytesTotal) {
@@ -231,14 +264,22 @@ void ArtworkFinder::onDownloadProgress(const QUrl& url, qint64 bytesReceived, qi
 
 void ArtworkFinder::onImageResult(const QUrl& url, QNetworkReply* reply)
 {
-    if(std::erase(m_downloads, reply) && reply->error() == QNetworkReply::NoError) {
+    const bool ok      = reply->error() == QNetworkReply::NoError;
+    const bool removed = std::erase(m_downloads, reply) > 0;
+
+    if(removed && ok) {
         const QByteArray coverData = reply->readAll();
-        reply->deleteLater();
 
         const QMimeDatabase mimeDb;
         const QString mimeType = mimeDb.mimeTypeForData(coverData).name();
 
         Q_EMIT coverLoaded(url, {.mimeType = mimeType, .image = coverData});
+    }
+
+    // Failed downloads are erased from the list too, so they must release the reply as well; otherwise
+    // a broken URL would keep a finished reply alive for the lifetime of the network manager.
+    if(removed) {
+        reply->deleteLater();
     }
 
     if(m_downloads.empty() && std::cmp_greater_equal(m_currentSourceIndex, m_sources.size())) {

@@ -39,6 +39,7 @@ class FYGUI_EXPORT ArtworkFinder : public QObject
 public:
     ArtworkFinder(std::shared_ptr<NetworkAccessManager> networkManager, SettingsManager* settings,
                   QObject* parent = nullptr);
+    ~ArtworkFinder() override;
 
     void findArtwork(Track::Cover type, const QString& artist, const QString& album, const QString& title = {});
 

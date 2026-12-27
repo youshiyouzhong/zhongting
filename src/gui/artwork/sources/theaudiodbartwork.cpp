@@ -98,7 +98,7 @@ void TheAudioDbArtwork::startSearch()
     url.setQuery(query);
 
     auto request = makeNetworkRequest(url);
-    request.setTransferTimeout(15000);
+    request.setTransferTimeout(8000);
 
     m_lastRequest.start();
     setReply(network()->get(request));

@@ -31,6 +31,8 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
+
 class QLabel;
 class QListWidget;
 class QPropertyAnimation;
@@ -46,6 +48,7 @@ class GlassTip;
 } // namespace NowPlaying
 class CoverProvider;
 class MusicLibrary;
+class NetworkAccessManager;
 class PlaybackModeMenu;
 class Playlist;
 class PlayerController;
@@ -152,7 +155,8 @@ class FullScreenNowPlaying : public QWidget
 
 public:
     FullScreenNowPlaying(PlayerController* playerController, CoverProvider* coverProvider, MusicLibrary* library,
-                         PlaylistHandler* playlistHandler, SettingsManager* settings, QWidget* parent = nullptr);
+                         PlaylistHandler* playlistHandler, SettingsManager* settings,
+                         std::shared_ptr<NetworkAccessManager> networkManager, QWidget* parent = nullptr);
     ~FullScreenNowPlaying() override;
 
     /*! Shows the window and refreshes it from the current playback state. */
@@ -231,6 +235,7 @@ private:
     void openCoverLightbox();
     void saveCoverImage();
     void attachCoverImage();
+    void searchOnlineArtwork();
     void showCoverMenu(const QPoint& pos);
 
     /*! Edits the tags of the playing track, and optionally renames its file, without leaving the page. */
@@ -292,6 +297,7 @@ private:
     MusicLibrary* m_library;
     PlaylistHandler* m_playlistHandler;
     SettingsManager* m_settings;
+    std::shared_ptr<NetworkAccessManager> m_networkManager;
 
     Track m_track;
     QPixmap m_cover;

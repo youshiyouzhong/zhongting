@@ -19,6 +19,7 @@
 
 #include "fullscreennowplaying.h"
 
+#include "artworksearchdialog.h"
 #include "glasstip.h"
 #include "lyricscroller.h"
 #include "lyricsparser.h"
@@ -32,6 +33,7 @@
 #include <core/playlist/playlist.h>
 #include <core/playlist/playlisthandler.h>
 #include <gui/coverprovider.h>
+#include <gui/coverrepository.h>
 #include <gui/guiconstants.h>
 #include <gui/iconloader.h>
 #include <gui/internalguisettings.h>
@@ -1767,13 +1769,15 @@ void Turntable::paintEvent(QPaintEvent* event)
 
 FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, CoverProvider* coverProvider,
                                            MusicLibrary* library, PlaylistHandler* playlistHandler,
-                                           SettingsManager* settings, QWidget* parent)
+                                           SettingsManager* settings, std::shared_ptr<NetworkAccessManager> networkManager,
+                                           QWidget* parent)
     : QWidget{parent, Qt::Window}
     , m_playerController{playerController}
     , m_coverProvider{coverProvider}
     , m_library{library}
     , m_playlistHandler{playlistHandler}
     , m_settings{settings}
+    , m_networkManager{std::move(networkManager)}
     , m_hasArtwork{false}
     , m_trackListPlaylist{nullptr}
     , m_trackListPanel{nullptr}
@@ -2207,7 +2211,7 @@ void FullScreenNowPlaying::buildShortcutPanel()
              {"E / 双击歌名", "编辑歌曲信息（可同时改名）"},
              {"滚轮", "进度 ±5 秒 · 音量 ±5%"},
              {"F11 / 双击画面", "全屏切换"},
-             {"右键封面", "查看大图 / 另存 / 更换封面 / 编辑信息"},
+             {"右键封面 / C", "查看大图 / 另存 / 在线搜索 / 更换封面 / 编辑信息"},
              {"Esc", "退出正在播放"}};
 
     QFont keyFont{font()};
@@ -2678,7 +2682,14 @@ void FullScreenNowPlaying::loadCover()
         return;
     }
 
-    QPixmap cover = m_coverProvider->trackCover(m_track, Track::Cover::Front);
+    // A flat folder can hold hundreds of unrelated songs, and a folder-level cover there belongs to no
+    // single track. The page therefore prefers the track's own embedded cover and falls back to the
+    // folder image only when the track has none.
+    CoverRepository* repository = m_coverProvider->repository();
+    const auto preference       = ArtworkSourcePreference::PreferEmbedded;
+
+    QPixmap cover = repository != nullptr ? repository->trackCover(m_track, Track::Cover::Front, preference)
+                                          : m_coverProvider->trackCover(m_track, Track::Cover::Front);
 
     // The cover repository may already hand back the generic placeholder for a track with no artwork,
     // and the page must not sample that stock image for its colours. Compare against the placeholder so
@@ -2750,7 +2761,8 @@ void FullScreenNowPlaying::loadCover()
     });
 
     m_coverWatcher = watcher;
-    watcher->setFuture(m_coverProvider->trackCoverFull(requested, Track::Cover::Front));
+    watcher->setFuture(repository != nullptr ? repository->trackCoverFull(requested, Track::Cover::Front, preference)
+                                             : m_coverProvider->trackCoverFull(requested, Track::Cover::Front));
 }
 
 void FullScreenNowPlaying::loadLyrics()
@@ -3312,12 +3324,14 @@ void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
 
     QAction* view   = menu.addAction(QStringLiteral("查看大图"));
     QAction* save   = menu.addAction(QStringLiteral("另存封面…"));
+    QAction* search = menu.addAction(QStringLiteral("在线搜索封面…"));
     QAction* set    = menu.addAction(QStringLiteral("更换封面…"));
     QAction* rename = menu.addAction(QStringLiteral("编辑歌曲信息…"));
 
     const bool hasCover = !m_cover.isNull() && m_hasArtwork;
     view->setEnabled(hasCover);
     save->setEnabled(hasCover);
+    search->setEnabled(m_track.isValid() && m_networkManager != nullptr);
     set->setEnabled(m_track.isValid() && m_library != nullptr);
     rename->setEnabled(m_track.isValid() && m_library != nullptr);
 
@@ -3329,12 +3343,38 @@ void FullScreenNowPlaying::showCoverMenu(const QPoint& pos)
     else if(chosen == save) {
         saveCoverImage();
     }
+    else if(chosen == search) {
+        searchOnlineArtwork();
+    }
     else if(chosen == set) {
         attachCoverImage();
     }
     else if(chosen == rename) {
         editTrackInfo();
     }
+}
+
+void FullScreenNowPlaying::searchOnlineArtwork()
+{
+    if(!m_track.isValid() || !m_networkManager) {
+        return;
+    }
+
+    // The dialog is bound to the track it was opened for, so a track change while it is open cannot
+    // write the chosen sleeve to the next song. The refresh notice follows the same snapshot.
+    const Track target = m_track;
+    auto* dialog = new ArtworkSearchDialog{target, m_networkManager, m_library,
+                                           m_coverProvider != nullptr ? m_coverProvider->repository() : nullptr,
+                                           m_settings, this};
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+
+    QObject::connect(dialog, &ArtworkSearchDialog::coverApplied, this, [this, target]() {
+        if(m_track.isValid() && m_track.sameIdentityAs(target)) {
+            showHoverTip(QStringLiteral("封面已更新"), m_turntable, m_turntable->width() / 2);
+        }
+    });
+
+    dialog->open();
 }
 
 void FullScreenNowPlaying::editTrackInfo()
@@ -4219,6 +4259,9 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
             return;
         case Qt::Key_E:
             editTrackInfo();
+            return;
+        case Qt::Key_C:
+            searchOnlineArtwork();
             return;
         case Qt::Key_BracketLeft:
             nudgeLyricOffset(-LyricOffsetStepMs);

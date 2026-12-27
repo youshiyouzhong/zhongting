@@ -68,6 +68,14 @@ void MusicBrainzArtwork::search(const SearchParams& params)
 {
     resetReply();
 
+    // The release query is keyed by release title and artist; without both it would either match
+    // unrelated releases or come back with nothing. Leave the search to the sources that can work from
+    // a song title alone.
+    if(params.artist.trimmed().isEmpty() || params.album.trimmed().isEmpty()) {
+        Q_EMIT searchResult({});
+        return;
+    }
+
     m_type = params.type;
 
     QUrl url{QString::fromLatin1(SearchUrl)};
@@ -78,7 +86,8 @@ void MusicBrainzArtwork::search(const SearchParams& params)
     urlQuery.addQueryItem(u"fmt"_s, u"json"_s);
     url.setQuery(urlQuery);
 
-    const QNetworkRequest req = makeNetworkRequest(url);
+    QNetworkRequest req = makeNetworkRequest(url);
+    req.setTransferTimeout(8000);
 
     qCDebug(ARTWORK) << u"Sending request: %1?%2"_s.arg(QLatin1String{SearchUrl}).arg(urlQuery.toString());
 

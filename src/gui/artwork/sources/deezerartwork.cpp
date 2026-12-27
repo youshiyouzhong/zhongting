@@ -76,7 +76,7 @@ void DeezerArtwork::search(const SearchParams& params)
     url.setQuery(query);
 
     auto request = makeNetworkRequest(url);
-    request.setTransferTimeout(15000);
+    request.setTransferTimeout(8000);
 
     setReply(network()->get(request));
     QObject::connect(reply(), &QNetworkReply::finished, this, &DeezerArtwork::handleSearchReply);

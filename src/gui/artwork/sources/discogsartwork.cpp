@@ -48,7 +48,7 @@ QNetworkRequest createDiscogsRequest(const QUrl& url, const std::map<QString, QS
     QUrl requestUrl{url};
     requestUrl.setQuery(query);
     auto request = Fooyin::makeNetworkRequest(requestUrl);
-    request.setTransferTimeout(15000);
+    request.setTransferTimeout(8000);
     request.setRawHeader("Accept", "application/json");
     return request;
 }

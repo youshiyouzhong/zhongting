@@ -137,6 +137,8 @@ set(SOURCES
     artwork/sources/lastfmartwork.h
     artwork/sources/musicbrainzartwork.cpp
     artwork/sources/musicbrainzartwork.h
+    artwork/sources/neteaseartwork.cpp
+    artwork/sources/neteaseartwork.h
     artwork/sources/theaudiodbartwork.cpp
     artwork/sources/theaudiodbartwork.h
     artworkcolours.cpp
@@ -391,6 +393,8 @@ set(SOURCES
     metadatalookup/sources/musicbrainzmetadata.h
     metadatalookup/trackmatchmodel.cpp
     metadatalookup/trackmatchmodel.h
+    nowplaying/artworksearchdialog.cpp
+    nowplaying/artworksearchdialog.h
     nowplaying/fullscreennowplaying.cpp
     nowplaying/fullscreennowplaying.h
     nowplaying/glasstip.cpp
