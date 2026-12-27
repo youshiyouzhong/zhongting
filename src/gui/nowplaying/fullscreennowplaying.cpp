@@ -86,7 +86,6 @@
 #include <QSettings>
 #include <QShowEvent>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -114,8 +113,18 @@ constexpr int SeekStepMs        = 5000;
 constexpr int SeekFineStepMs    = 1000;
 constexpr int VolumeStep        = 5;
 constexpr int LyricOffsetStepMs = 50;
+// The confirmation bar waits for the wheel to settle; every further notch restarts the wait.
+constexpr int LyricOffsetConfirmDelayMs = 900;
 // Long enough to read as the page folding back into the artwork, short enough not to feel slow
 constexpr int CollapseDurationMs = 320;
+
+QString lyricOffsetLabel(int offset)
+{
+    if(offset == 0) {
+        return QStringLiteral("0 ms");
+    }
+    return QStringLiteral("%1%2 ms").arg(offset > 0 ? QStringLiteral("+") : QString{}).arg(offset);
+}
 
 // The title strip stays out of the way while the pointer rests and comes back on any input. The transport
 // strip is exempt: it is the page's controls and never leaves the screen.
@@ -1804,6 +1813,13 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_backgroundTimer{nullptr}
     , m_coverWatcher{nullptr}
     , m_lyricOffset{0}
+    , m_savedLyricOffset{0}
+    , m_lyricOffsetConfirmTimer{nullptr}
+    , m_lyricOffsetBar{nullptr}
+    , m_lyricOffsetText{nullptr}
+    , m_lyricOffsetSave{nullptr}
+    , m_lyricOffsetDiscard{nullptr}
+    , m_lyricOffsetReset{nullptr}
     , m_seek{nullptr}
     , m_volume{nullptr}
     , m_collapse{nullptr}
@@ -1982,8 +1998,8 @@ void FullScreenNowPlaying::buildUi()
     // The lyric column offers the lookup itself when it has nothing to show: that is where a listener
     // notices the missing lyrics, so it is where the way to fetch them belongs.
     QObject::connect(m_lyrics, &LyricScroller::onlineSearchRequested, this, &FullScreenNowPlaying::searchOnlineLyrics);
-    QObject::connect(m_lyrics, &LyricScroller::lyricsOffsetRequested, this,
-                     &FullScreenNowPlaying::openLyricsOffsetDialog);
+    QObject::connect(m_lyrics, &LyricScroller::lyricsOffsetWheelRequested, this,
+                     [this](int steps, bool fine) { nudgeLyricOffset(steps * (fine ? 10 : LyricOffsetStepMs)); });
 
     right->addWidget(m_lyrics, 1);
 
@@ -2173,6 +2189,7 @@ void FullScreenNowPlaying::buildUi()
     QObject::connect(m_backgroundTimer, &QTimer::timeout, this, &FullScreenNowPlaying::refreshBackground);
 
     buildShortcutPanel();
+    buildLyricOffsetBar();
 }
 
 void FullScreenNowPlaying::buildShortcutPanel()
@@ -2205,7 +2222,7 @@ void FullScreenNowPlaying::buildShortcutPanel()
              {"空格", "播放 / 暂停"},
              {"← / →", "后退 / 前进 5 秒"},
              {"Shift + ← / →", "微调 1 秒"},
-             {"[ / ]", "歌词提前 / 延后 50 毫秒"},
+             {"[ / ] 或滚轮", "歌词提前 / 延后 50 毫秒（Shift 微调）"},
              {"↑ / ↓", "音量 ±5%"},
              {"M", "静音切换"},
              {"E / 双击歌名", "编辑歌曲信息（可同时改名）"},
@@ -2395,6 +2412,22 @@ void FullScreenNowPlaying::applyPageTheme()
         m_trackListClose->setIcon(themedIcon(Constants::Icons::Close));
     }
 
+    if(m_lyricOffsetBar) {
+        QString barStyle
+            = QStringLiteral("QFrame#lyricOffsetBar { background: %1; border: 1px solid %2; border-radius: 14px; }")
+                  .arg(panelFill, panelLine);
+        barStyle += QStringLiteral("QLabel { background: transparent; color: %1; }").arg(rgba(colours.text, 236));
+        barStyle += QStringLiteral("QPushButton { background: %1; color: %2; border: none; border-radius: 8px;"
+                                   " padding: 5px 12px; }")
+                        .arg(chipFill, rgba(colours.text, 240));
+        barStyle += QStringLiteral("QPushButton:hover { background: %1; }").arg(chipHover);
+        barStyle += QStringLiteral("QPushButton:pressed { background: %1; }").arg(chipPress);
+        barStyle += QStringLiteral("QPushButton#lyricOffsetSave { background: %1; color: %2; }")
+                        .arg(accentFill, rgba(colours.onAccent, 255));
+        barStyle += QStringLiteral("QPushButton#lyricOffsetSave:hover { background: %1; }").arg(accentHover);
+        m_lyricOffsetBar->setStyleSheet(barStyle);
+    }
+
     m_collapse->setIcon(windowGlyphIcon(WindowGlyph::ChevronDown, colours.text));
     m_fullScreenButton->setIcon(windowGlyphIcon(WindowGlyph::FullScreen, colours.text));
     m_trackListButton->setIcon(themedIcon(Constants::Icons::PlaylistPlay));
@@ -2469,8 +2502,14 @@ void FullScreenNowPlaying::currentTrackChanged(const Track& track)
     updatePlayingRow();
     updateUpNext();
 
-    // A per-song offset was earned by that song, so it comes back with it.
-    m_lyricOffset = storedLyricOffset();
+    // A per-song offset was earned by that song, so it comes back with it. Any unconfirmed adjustment
+    // from the previous track is dropped with its confirmation bar.
+    m_lyricOffset      = storedLyricOffset();
+    m_savedLyricOffset = m_lyricOffset;
+    if(m_lyricOffsetConfirmTimer) {
+        m_lyricOffsetConfirmTimer->stop();
+    }
+    hideLyricOffsetBar();
     if(m_lyrics) {
         m_lyrics->setOffset(m_lyricOffset);
     }
@@ -3096,87 +3135,197 @@ void FullScreenNowPlaying::nudgeLyricOffset(int deltaMs)
         return;
     }
 
-    m_lyricOffset = std::clamp(m_lyricOffset + deltaMs, -3000, 3000);
-    m_lyrics->setOffset(m_lyricOffset);
-    storeLyricOffset(m_lyricOffset);
+    const int next = std::clamp(m_lyricOffset + deltaMs, -3000, 3000);
+    if(next == m_lyricOffset) {
+        return;
+    }
 
-    // Positive offset means the lyrics wait for the music, so the read-out is worded that way.
-    const QString text = m_lyricOffset == 0 ? QStringLiteral("歌词偏移 0 ms · 已记住")
-                                            : QStringLiteral("歌词偏移 %1%2 ms · 已记住")
-                                                  .arg(m_lyricOffset > 0 ? QStringLiteral("+") : QString{})
-                                                  .arg(m_lyricOffset);
-    showHoverTip(text, m_lyrics, m_lyrics->width() / 2);
+    m_lyricOffset = next;
+    m_lyrics->setOffset(m_lyricOffset);
+    updateLyricOffsetBar();
+
+    // The value is a preview until the user confirms it. A short pause after the last wheel notch is
+    // what turns the floating read-out into a Save / Discard choice.
+    if(m_lyricOffsetConfirmTimer) {
+        m_lyricOffsetConfirmTimer->start();
+    }
+    if(m_lyricOffsetBar && m_lyricOffsetBar->isVisible()) {
+        layoutLyricOffsetBar();
+    }
+
+    showHoverTip(QStringLiteral("歌词偏移 %1 · 未保存").arg(lyricOffsetLabel(m_lyricOffset)), m_lyrics,
+                 m_lyrics->width() / 2);
 }
 
-void FullScreenNowPlaying::openLyricsOffsetDialog()
+bool FullScreenNowPlaying::hasPendingLyricOffset() const
+{
+    return m_lyricOffset != m_savedLyricOffset;
+}
+
+void FullScreenNowPlaying::updateLyricOffsetBar()
+{
+    if(!m_lyricOffsetText) {
+        return;
+    }
+
+    m_lyricOffsetText->setText(QStringLiteral("歌词偏移 %1 · 未保存").arg(lyricOffsetLabel(m_lyricOffset)));
+}
+
+void FullScreenNowPlaying::layoutLyricOffsetBar()
+{
+    if(!m_lyricOffsetBar || !m_lyrics) {
+        return;
+    }
+
+    m_lyricOffsetBar->adjustSize();
+    const QSize hint        = m_lyricOffsetBar->sizeHint();
+    const QRect lyricsRect  = QRect{m_lyrics->mapTo(this, QPoint{0, 0}), m_lyrics->size()};
+    const int available     = std::max(220, lyricsRect.width() - 24);
+    const int barWidth      = std::min(hint.width(), available);
+    const int x             = lyricsRect.center().x() - (barWidth / 2);
+    const int y             = std::max(0, lyricsRect.bottom() - hint.height() - 16);
+
+    m_lyricOffsetBar->setGeometry(QRect{QPoint{x, y}, QSize{barWidth, hint.height()}});
+}
+
+void FullScreenNowPlaying::showLyricOffsetBar()
+{
+    if(!m_lyricOffsetBar) {
+        return;
+    }
+
+    if(!hasPendingLyricOffset()) {
+        hideLyricOffsetBar();
+        return;
+    }
+
+    updateLyricOffsetBar();
+    layoutLyricOffsetBar();
+    m_lyricOffsetBar->show();
+    m_lyricOffsetBar->raise();
+}
+
+void FullScreenNowPlaying::hideLyricOffsetBar()
+{
+    if(m_lyricOffsetBar) {
+        m_lyricOffsetBar->hide();
+    }
+}
+
+void FullScreenNowPlaying::confirmLyricOffset()
 {
     if(!m_lyrics) {
         return;
     }
 
-    auto* dialog = new QDialog{this};
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(QStringLiteral("调整歌词时间"));
-    // A tool window rather than a modal one: the lyrics have to stay readable while the offset is dialled
-    // in, and the wheel has to keep reaching the box instead of the page behind it.
-    dialog->setWindowFlag(Qt::Tool, true);
+    if(m_lyricOffsetConfirmTimer) {
+        m_lyricOffsetConfirmTimer->stop();
+    }
 
-    auto* spin = new QSpinBox{dialog};
-    spin->setRange(-3000, 3000);
-    spin->setSingleStep(LyricOffsetStepMs);
-    spin->setSuffix(QStringLiteral(" ms"));
-    spin->setValue(m_lyricOffset);
-    spin->setAccelerated(true);
-    spin->setFocusPolicy(Qt::StrongFocus);
-    spin->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    spin->setMinimumWidth(150);
-
-    auto* hint = new QLabel{dialog};
-    hint->setWordWrap(true);
-    hint->setText(QStringLiteral("正值让歌词延后，负值让歌词提前。滚轮一格 %1 ms，改动立刻生效并按这首歌记住。")
-                      .arg(LyricOffsetStepMs));
-    hint->setMinimumWidth(260);
-
-    auto* reset = new QPushButton{QStringLiteral("归零"), dialog};
-    auto* close = new QPushButton{QStringLiteral("关闭"), dialog};
-
-    QObject::connect(spin, &QSpinBox::valueChanged, this, [this](int value) {
-        m_lyricOffset = std::clamp(value, -3000, 3000);
-        if(m_lyrics) {
-            m_lyrics->setOffset(m_lyricOffset);
-        }
-        // Stored as the wheel turns rather than on a button press: a timing that was right while it was
-        // dialled in would otherwise be forgotten as soon as the page is reopened.
+    if(hasPendingLyricOffset()) {
+        m_savedLyricOffset = m_lyricOffset;
         storeLyricOffset(m_lyricOffset);
+        showHoverTip(QStringLiteral("歌词时间已保存：%1").arg(lyricOffsetLabel(m_lyricOffset)), m_lyrics,
+                     m_lyrics->width() / 2);
+    }
+
+    hideLyricOffsetBar();
+}
+
+void FullScreenNowPlaying::discardLyricOffset()
+{
+    if(!m_lyrics) {
+        return;
+    }
+
+    if(m_lyricOffsetConfirmTimer) {
+        m_lyricOffsetConfirmTimer->stop();
+    }
+
+    m_lyricOffset = m_savedLyricOffset;
+    m_lyrics->setOffset(m_lyricOffset);
+    hideLyricOffsetBar();
+    showHoverTip(QStringLiteral("已放弃本次歌词时间调整"), m_lyrics, m_lyrics->width() / 2);
+}
+
+void FullScreenNowPlaying::resetLyricOffset()
+{
+    if(!m_lyrics) {
+        return;
+    }
+
+    m_lyricOffset = 0;
+    m_lyrics->setOffset(m_lyricOffset);
+    updateLyricOffsetBar();
+
+    if(!hasPendingLyricOffset()) {
+        if(m_lyricOffsetConfirmTimer) {
+            m_lyricOffsetConfirmTimer->stop();
+        }
+        hideLyricOffsetBar();
+        return;
+    }
+
+    if(m_lyricOffsetBar && m_lyricOffsetBar->isVisible()) {
+        layoutLyricOffsetBar();
+    }
+    else if(m_lyricOffsetConfirmTimer) {
+        m_lyricOffsetConfirmTimer->start();
+    }
+}
+
+void FullScreenNowPlaying::buildLyricOffsetBar()
+{
+    m_lyricOffsetConfirmTimer = new QTimer{this};
+    m_lyricOffsetConfirmTimer->setSingleShot(true);
+    m_lyricOffsetConfirmTimer->setInterval(LyricOffsetConfirmDelayMs);
+    QObject::connect(m_lyricOffsetConfirmTimer, &QTimer::timeout, this, [this]() {
+        if(hasPendingLyricOffset()) {
+            showLyricOffsetBar();
+        }
+        else {
+            hideLyricOffsetBar();
+        }
     });
-    QObject::connect(reset, &QPushButton::clicked, spin, [spin]() { spin->setValue(0); });
-    QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::close);
 
-    auto* box = new QHBoxLayout;
-    box->setContentsMargins(0, 0, 0, 0);
-    box->setSpacing(8);
-    box->addWidget(new QLabel{QStringLiteral("偏移"), dialog});
-    box->addWidget(spin, 1);
-    box->addWidget(reset);
+    m_lyricOffsetBar = new QFrame{this};
+    m_lyricOffsetBar->setObjectName(QStringLiteral("lyricOffsetBar"));
+    m_lyricOffsetBar->setAttribute(Qt::WA_StyledBackground, true);
+    m_lyricOffsetBar->hide();
 
-    auto* layout = new QVBoxLayout{dialog};
-    layout->setContentsMargins(16, 14, 16, 12);
-    layout->setSpacing(10);
-    layout->addLayout(box);
-    layout->addWidget(hint);
-    layout->addWidget(close, 0, Qt::AlignRight);
+    auto* layout = new QHBoxLayout{m_lyricOffsetBar};
+    layout->setContentsMargins(14, 8, 8, 8);
+    layout->setSpacing(8);
 
-    dialog->adjustSize();
+    m_lyricOffsetText = new QLabel{m_lyricOffsetBar};
+    m_lyricOffsetText->setTextFormat(Qt::PlainText);
+    QFont textFont{font()};
+    textFont.setPixelSize(std::max(11, qRound(13 * fontScale())));
+    m_lyricOffsetText->setFont(textFont);
+    m_lyricOffsetText->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
-    // Sits over the lower part of the lyric column, so the lines being judged stay on screen.
-    const QPoint anchor = m_lyrics->mapTo(this, QPoint{m_lyrics->width() / 2, m_lyrics->height() - 90});
-    dialog->move(anchor - QPoint{dialog->width() / 2, dialog->height() / 2});
+    const auto makeButton = [this](const QString& text) {
+        auto* button = new QPushButton{text, m_lyricOffsetBar};
+        button->setFocusPolicy(Qt::NoFocus);
+        button->setCursor(Qt::PointingHandCursor);
+        return button;
+    };
 
-    dialog->show();
-    dialog->raise();
-    dialog->activateWindow();
-    spin->setFocus();
-    spin->selectAll();
+    m_lyricOffsetReset   = makeButton(QStringLiteral("归零"));
+    m_lyricOffsetDiscard = makeButton(QStringLiteral("放弃"));
+    m_lyricOffsetSave    = makeButton(QStringLiteral("保存"));
+    m_lyricOffsetSave->setObjectName(QStringLiteral("lyricOffsetSave"));
+
+    layout->addWidget(m_lyricOffsetText, 1);
+    layout->addWidget(m_lyricOffsetReset);
+    layout->addWidget(m_lyricOffsetDiscard);
+    layout->addWidget(m_lyricOffsetSave);
+
+    QObject::connect(m_lyricOffsetSave, &QPushButton::clicked, this, &FullScreenNowPlaying::confirmLyricOffset);
+    QObject::connect(m_lyricOffsetDiscard, &QPushButton::clicked, this, &FullScreenNowPlaying::discardLyricOffset);
+    QObject::connect(m_lyricOffsetReset, &QPushButton::clicked, this, &FullScreenNowPlaying::resetLyricOffset);
+
+    m_lyricOffsetBar->adjustSize();
 }
 
 QString FullScreenNowPlaying::lyricOffsetFile() const
@@ -4164,6 +4313,9 @@ void FullScreenNowPlaying::resizeEvent(QResizeEvent* event)
 
     layoutTrackListPanel();
     layoutTrackListButton();
+    if(m_lyricOffsetBar && m_lyricOffsetBar->isVisible()) {
+        layoutLyricOffsetBar();
+    }
 
     // A drag resize delivers a new size per frame, so the backdrop is rebuilt once it settles.
     if(m_backgroundTimer) {
@@ -4218,7 +4370,10 @@ void FullScreenNowPlaying::keyPressEvent(QKeyEvent* event)
 {
     switch(event->key()) {
         case Qt::Key_Escape:
-            if(m_shortcutPanel && m_shortcutPanel->isVisible()) {
+            if(m_lyricOffsetBar && m_lyricOffsetBar->isVisible()) {
+                discardLyricOffset();
+            }
+            else if(m_shortcutPanel && m_shortcutPanel->isVisible()) {
                 m_shortcutPanel->hide();
             }
             else if(m_trackListOpen) {

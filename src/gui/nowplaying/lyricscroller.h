@@ -28,6 +28,7 @@
 
 class QContextMenuEvent;
 class QVariantAnimation;
+class QWheelEvent;
 
 namespace Fooyin::NowPlaying {
 /*!
@@ -47,7 +48,7 @@ public:
 
     void setLyrics(const QVector<LyricLine>& lines, bool synchronised);
     void clearLyrics();
-    void setPosition(uint64_t ms);
+    void setPosition(uint64_t ms, bool animate = true);
 
     /*! Font scaling for high DPI screens, applied to both the active and inactive faces. */
     void setScaleFactor(qreal scale);
@@ -61,13 +62,14 @@ Q_SIGNALS:
     /*! Emitted when the empty state's lookup pill is clicked: the page then searches the online
      *  database and files the chosen lyrics beside the track. */
     void onlineSearchRequested();
-    /*! Emitted from the context menu when the lyrics need to be nudged against the music. */
-    void lyricsOffsetRequested();
+    /*! Wheel steps over the lyric column; @p fine is true with Shift held. */
+    void lyricsOffsetWheelRequested(int steps, bool fine);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;

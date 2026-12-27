@@ -33,9 +33,11 @@
 #include <functional>
 #include <memory>
 
+class QFrame;
 class QLabel;
 class QListWidget;
 class QPropertyAnimation;
+class QPushButton;
 class QSlider;
 class QTimer;
 class QToolButton;
@@ -218,9 +220,16 @@ private:
     /*! Gives a control a hint that is shown in the glass pill on hover, replacing the native tooltip. */
     void setControlTip(QWidget* widget, const QString& text);
 
+    /*! Preview a timing nudge; the value is only persisted after the user confirms it. */
     void nudgeLyricOffset(int deltaMs);
-    /*! Wheel-adjustable timing offset for the lyrics on screen, saved for this track as it is turned. */
-    void openLyricsOffsetDialog();
+    void confirmLyricOffset();
+    void discardLyricOffset();
+    void resetLyricOffset();
+    [[nodiscard]] bool hasPendingLyricOffset() const;
+    void updateLyricOffsetBar();
+    void layoutLyricOffsetBar();
+    void showLyricOffsetBar();
+    void hideLyricOffsetBar();
 
     /*! Lyric timing offsets are remembered per track, keyed by its file path. */
     [[nodiscard]] QString lyricOffsetFile() const;
@@ -231,6 +240,7 @@ private:
     /*! One-screen cheat sheet of the page's keyboard and pointer shortcuts. */
     void buildShortcutPanel();
     void toggleShortcutPanel();
+    void buildLyricOffsetBar();
 
     void openCoverLightbox();
     void saveCoverImage();
@@ -335,6 +345,13 @@ private:
     QTimer* m_backgroundTimer;
     QObject* m_coverWatcher;
     int m_lyricOffset;
+    int m_savedLyricOffset;
+    QTimer* m_lyricOffsetConfirmTimer;
+    QFrame* m_lyricOffsetBar;
+    QLabel* m_lyricOffsetText;
+    QPushButton* m_lyricOffsetSave;
+    QPushButton* m_lyricOffsetDiscard;
+    QPushButton* m_lyricOffsetReset;
 
     QString m_titleText;
     QString m_artistText;

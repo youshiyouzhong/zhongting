@@ -34,6 +34,7 @@
 #include <QTextLayout>
 #include <QTextOption>
 #include <QVariantAnimation>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -112,7 +113,9 @@ void LyricScroller::setOffset(int offsetMs)
     }
 
     m_manualOffset = offsetMs;
-    setPosition(m_rawPosition);
+    // Timing adjustment is a live preview: the line must move at once instead of starting a scroll
+    // animation for every wheel notch.
+    setPosition(m_rawPosition, false);
 }
 
 int LyricScroller::offset() const
@@ -144,7 +147,7 @@ void LyricScroller::clearLyrics()
     setLyrics({}, false);
 }
 
-void LyricScroller::setPosition(uint64_t ms)
+void LyricScroller::setPosition(uint64_t ms, bool animate)
 {
     m_rawPosition = ms;
 
@@ -177,7 +180,7 @@ void LyricScroller::setPosition(uint64_t ms)
     }
 
     const bool changed = index != m_current;
-    setCurrentIndex(index, true);
+    setCurrentIndex(index, animate);
 
     // Word timings advance between lines, so the active line repaints on its own as well. A line change
     // restyles two rows and usually starts a scroll, which is when the whole surface is redrawn. Between
@@ -661,24 +664,37 @@ void LyricScroller::mouseMoveEvent(QMouseEvent* event)
     QWidget::mouseMoveEvent(event);
 }
 
+void LyricScroller::wheelEvent(QWheelEvent* event)
+{
+    if(!m_synchronised) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+
+    int steps = event->angleDelta().y() / 120;
+    if(steps == 0) {
+        const int pixelDelta = event->pixelDelta().y();
+        if(pixelDelta == 0) {
+            QWidget::wheelEvent(event);
+            return;
+        }
+        steps = pixelDelta > 0 ? 1 : -1;
+    }
+
+    const bool fine = event->modifiers().testFlag(Qt::ShiftModifier);
+    Q_EMIT lyricsOffsetWheelRequested(steps, fine);
+    event->accept();
+}
+
 void LyricScroller::contextMenuEvent(QContextMenuEvent* event)
 {
     // Offered whatever the column currently shows: the lyrics on screen may be the wrong version, a
     // plain text file where a timed one exists, or too sparse to follow.
     QMenu menu{this};
-    QAction* offset = nullptr;
-    if(!m_lines.empty()) {
-        offset = menu.addAction(QStringLiteral("调整歌词时间"));
-        menu.addSeparator();
-    }
     QAction* search = menu.addAction(m_lines.empty() ? QStringLiteral("搜索在线歌词") : QStringLiteral("重新搜索歌词"));
 
-    QAction* chosen = menu.exec(event->globalPos());
-    if(chosen == search) {
+    if(menu.exec(event->globalPos()) == search) {
         Q_EMIT onlineSearchRequested();
-    }
-    else if(chosen != nullptr && chosen == offset) {
-        Q_EMIT lyricsOffsetRequested();
     }
 
     event->accept();
