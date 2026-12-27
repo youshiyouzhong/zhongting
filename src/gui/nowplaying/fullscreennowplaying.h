@@ -235,13 +235,18 @@ private:
 
     /*! Edits the tags of the playing track, and optionally renames its file, without leaving the page. */
     void editTrackInfo();
-    /*! Writes the edited tags, then renames the file when asked, and refreshes the page to match. Any
-     *  failure is reported instead of being swallowed: the tags stay written either way. */
-    void finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName);
+    /*! Renames the file (when @p targetPath is not empty), updates the library and page to match, and
+     *  resumes playback if it was stopped for the rename. Any failure is reported instead of being
+     *  swallowed: the tags stay written either way. */
+    void finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath,
+                         bool resumePlayback, bool wasPaused, uint64_t resumePosition);
     /*! Brings the page in line with a track whose tags, and possibly path, were just changed. */
     void applyEditedTrack(const Track& previous, const Track& edited);
     /*! Carries the sidecar lyric file and the remembered lyric offset over to a renamed file. */
     void migrateTrackSidecars(const Track& before, const Track& after);
+    /*! Starts playback again after a rename, restoring the position and paused state once the new file
+     *  is open and seekable. */
+    void resumeAfterRename(const Track& previous, const Track& updated, uint64_t position, bool wasPaused);
 
     [[nodiscard]] qreal fontScale() const;
     [[nodiscard]] int trackRowHeight() const;

@@ -49,6 +49,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QEasingCurve>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -102,6 +103,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace Fooyin::NowPlaying {
@@ -121,6 +123,78 @@ constexpr int ChromeFadeMs = 260;
 // Controls keep their hint on themselves, so one property both feeds the glass pill and survives the
 // hint text changing with the control's state.
 constexpr auto ControlTipProperty = "ztControlTip";
+
+/*! True when both paths resolve to the same file, including the case-only difference a case-insensitive
+ *  filesystem reports as two different names. */
+bool samePhysicalFile(const QString& first, const QString& second)
+{
+    const QFileInfo firstInfo{first};
+    const QFileInfo secondInfo{second};
+    if(!firstInfo.exists() || !secondInfo.exists()) {
+        return false;
+    }
+
+    const QString firstPath  = firstInfo.canonicalFilePath();
+    const QString secondPath = secondInfo.canonicalFilePath();
+    return !firstPath.isEmpty() && firstPath == secondPath;
+}
+
+/*! Moves @p source to @p target, retrying briefly because the engine releases the file on its own thread.
+ *  A case-only rename goes through a temporary name, since the target already exists on case-insensitive
+ *  filesystems and a direct rename would either fail or delete the source. */
+bool renameTrackFile(const QString& source, const QString& target, QString* error)
+{
+    if(!QFileInfo::exists(source)) {
+        *error = QStringLiteral("源文件不存在");
+        return false;
+    }
+
+    if(samePhysicalFile(source, target)) {
+        QString temp = source + QStringLiteral(".zt-rename-tmp");
+        while(QFileInfo::exists(temp)) {
+            temp += u'x';
+        }
+
+        QFile file{source};
+        if(!file.rename(temp)) {
+            *error = file.errorString();
+            return false;
+        }
+
+        QFile moved{temp};
+        if(!moved.rename(target)) {
+            const QString message = moved.errorString();
+            QFile::rename(temp, source);
+            *error = message;
+            return false;
+        }
+
+        return true;
+    }
+
+    if(QFileInfo::exists(target)) {
+        *error = QStringLiteral("目标文件已存在");
+        return false;
+    }
+
+    QString lastError;
+    for(int attempt{0}; attempt < 24; ++attempt) {
+        QFile file{source};
+        if(file.rename(target)) {
+            error->clear();
+            return true;
+        }
+
+        lastError = file.errorString();
+        if(attempt + 1 < 24) {
+            QThread::msleep(50);
+            QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        }
+    }
+
+    *error = lastError;
+    return false;
+}
 
 constexpr int TrackPanelMinWidth    = 260;
 constexpr int TrackPanelMaxWidth    = 420;
@@ -3269,166 +3343,151 @@ void FullScreenNowPlaying::editTrackInfo()
         return;
     }
 
-    TrackInfoDialog dialog{m_track, this};
+    // The dialog and the metadata write are asynchronous, so the track being edited is captured here and
+    // carried through the whole operation. Reading m_track later would edit whichever track happens to be
+    // playing by then.
+    const Track target = m_track;
+
+    TrackInfoDialog dialog{target, this};
     if(dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    const Track edited      = dialog.editedTrack();
-    const bool renameWanted = dialog.renameFile();
-    const QString newName   = dialog.newFileName();
+    const Track edited    = dialog.editedTrack();
+    const QString newName = dialog.newFileName();
+    QString targetPath;
 
-    WriteRequest request = m_library->writeTrackMetadata({edited});
-
-    // A request without a future means the write already ran inline, which is what an unmanaged track
-    // gets: there is nothing to wait for.
-    if(!request.finished.isValid()) {
-        finishTrackEdit(edited, renameWanted, newName);
-        return;
-    }
-
-    QFuture<WriteResult> finished = request.finished;
-    finished.then(this, [this, edited, renameWanted, newName](const WriteResult& result) {
-        if(result.failed > 0) {
-            QMessageBox::warning(
-                this, QStringLiteral("编辑歌曲信息"),
-                QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
-            return;
-        }
-
-        finishTrackEdit(edited, renameWanted, newName);
-    });
-}
-
-void FullScreenNowPlaying::finishTrackEdit(const Track& edited, bool renameWanted, const QString& newName)
-{
-    // Stopping playback can blank the page's current track, so the song being edited is held here for
-    // the sidecar migration and for matching the drawer row afterwards.
-    const Track original{m_track};
-    Track updated{edited};
-
-    QString target;
-
-    if(renameWanted && !updated.filepath().isEmpty()) {
-        const QFileInfo info{updated.filepath()};
+    if(dialog.renameFile() && !edited.filepath().isEmpty()) {
+        const QFileInfo info{edited.filepath()};
         const QString extension   = info.suffix();
         const QString fileNameExt = extension.isEmpty() ? newName : QStringLiteral("%1.%2").arg(newName, extension);
         const QString candidate   = QDir{info.absolutePath()}.filePath(fileNameExt);
 
-        if(QDir::cleanPath(candidate) != QDir::cleanPath(updated.filepath())) {
-            target = candidate;
-
-            if(QFileInfo::exists(target)) {
-                const bool overwrite
-                    = QMessageBox::question(this, QStringLiteral("文件名已存在"),
-                                            QStringLiteral("同一文件夹里已经有「%1」，要覆盖它吗？").arg(fileNameExt),
-                                            QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
-                   == QMessageBox::Yes;
-
-                if(!overwrite) {
-                    target.clear();
-                }
-                // QFile::rename never overwrites, so a confirmed replacement is a removal first. If the
-                // file cannot be removed it is in use elsewhere, and the rename below reports that.
-                else if(!QFile::remove(target)) {
-                    QMessageBox::warning(this, QStringLiteral("重命名失败"),
-                                         QStringLiteral("无法覆盖已有的「%1」，它正被其他程序使用。").arg(fileNameExt));
-                    target.clear();
-                }
-            }
+        if(QDir::cleanPath(candidate) == QDir::cleanPath(edited.filepath())) {
+            // Already the requested name.
+        }
+        else if(samePhysicalFile(candidate, edited.filepath())) {
+            // Only the case of the name changes, which is still a real rename.
+            targetPath = candidate;
+        }
+        else if(QFileInfo::exists(candidate)) {
+            // Never delete another file to make room: it may be a library track of its own, and a failed
+            // rename afterwards would leave the user with neither file.
+            QMessageBox::warning(this, QStringLiteral("文件名已存在"),
+                                 QStringLiteral("同一文件夹里已经有「%1」。为避免覆盖另一首歌曲，本次只保存标签，"
+                                                "文件名保持不变。")
+                                     .arg(fileNameExt));
+        }
+        else {
+            targetPath = candidate;
         }
     }
 
-    if(target.isEmpty()) {
-        if(updated.filepath() != original.filepath()) {
-            migrateTrackSidecars(original, updated);
-            m_library->updateTrackMetadata({updated});
-        }
-        applyEditedTrack(original, updated);
-        return;
-    }
-
-    // The decoder keeps the file open for as long as it is loaded, and Windows refuses to move an open
-    // file. Stopping playback releases it, so the song is stopped first and picked up again afterwards.
     const Track playingTrack = m_playerController->currentTrack();
-    const bool isPlaying     = playingTrack.isValid() && playingTrack.sameIdentityAs(updated)
-                            && m_playerController->playState() != Player::PlayState::Stopped;
-
+    bool resumePlayback      = !targetPath.isEmpty() && playingTrack.isValid()
+                          && playingTrack.sameIdentityAs(target)
+                          && m_playerController->playState() != Player::PlayState::Stopped;
+    const bool wasPaused = m_playerController->playState() == Player::PlayState::Paused;
     uint64_t resumePosition{0};
 
-    if(isPlaying) {
+    if(resumePlayback) {
         QMessageBox box{
             QMessageBox::Question, QStringLiteral("这首歌正在播放"),
             QStringLiteral("「%1」正在播放，播放器占着这个文件，改名之前需要先停止播放。\n"
                            "改完会从当前位置接着播放。")
-                .arg(m_track.title().isEmpty() ? QFileInfo{m_track.filepath()}.completeBaseName() : m_track.title()),
+                .arg(target.title().isEmpty() ? QFileInfo{target.filepath()}.completeBaseName() : target.title()),
             QMessageBox::NoButton, this};
         auto* renameButton = box.addButton(QStringLiteral("停止播放并改名"), QMessageBox::AcceptRole);
         box.addButton(QStringLiteral("只保存标签"), QMessageBox::RejectRole);
         box.exec();
 
         if(box.clickedButton() != renameButton) {
-            // The tags are already written, so the edit is kept even though the name is not changed.
-            applyEditedTrack(original, edited);
-            return;
+            targetPath.clear();
+            resumePlayback = false;
         }
-
-        resumePosition = m_playerController->currentPosition();
-        m_playerController->stop();
+        else {
+            resumePosition = m_playerController->currentPosition();
+            m_playerController->stop();
+        }
     }
 
-    const QString source = updated.filepath();
-    QString error;
-
-    // The release happens on the engine thread, so the move is retried briefly instead of being treated
-    // as a failure on the first attempt.
-    for(int attempt{0}; attempt < 24; ++attempt) {
-        QFile file{source};
-        if(file.rename(target)) {
-            error.clear();
-            break;
-        }
-
-        error = file.errorString();
-        QThread::msleep(50);
+    if(!targetPath.isEmpty()) {
+        // Clears the active source and flushes metadata writes deferred while the file was being played,
+        // so the write below reaches the file before the rename instead of racing with it.
+        m_library->flushPendingWrites();
     }
 
-    if(!error.isEmpty()) {
-        QMessageBox::warning(this, QStringLiteral("重命名失败"),
-                             QStringLiteral("标签已保存，但文件改名没有成功：%1").arg(error));
+    WriteRequest request = m_library->writeTrackMetadata({edited});
 
-        if(isPlaying) {
-            m_playerController->play();
-        }
-
-        applyEditedTrack(original, edited);
+    // A request without a future means the write already ran inline, which is what an unmanaged track
+    // gets: there is nothing to wait for.
+    if(!request.finished.isValid()) {
+        finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
         return;
     }
 
-    updated.setFilePath(target);
+    QFuture<WriteResult> finished = request.finished;
+    finished.then(this, [this, target, edited, targetPath, resumePlayback, wasPaused,
+                         resumePosition](const WriteResult& result) {
+        if(result.failed > 0) {
+            if(resumePlayback) {
+                resumeAfterRename(target, target, resumePosition, wasPaused);
+            }
 
-    // The lyric file and remembered lyric offset follow the audio, and the controller has to learn the
-    // new path before playback is resumed or it would reopen the old name.
-    migrateTrackSidecars(original, updated);
+            QMessageBox::warning(
+                this, QStringLiteral("编辑歌曲信息"),
+                QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
+            return;
+        }
 
-    if(isPlaying) {
-        m_playerController->updateCurrentTrack(updated);
+        finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
+    });
+}
+
+void FullScreenNowPlaying::finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath,
+                                           bool resumePlayback, bool wasPaused, uint64_t resumePosition)
+{
+    Track updated{edited};
+    bool renamed{false};
+
+    if(!targetPath.isEmpty() && !updated.filepath().isEmpty()) {
+        QString error;
+        if(renameTrackFile(updated.filepath(), targetPath, &error)) {
+            updated.setFilePath(targetPath);
+            renamed = true;
+        }
+        else {
+            QMessageBox::warning(this, QStringLiteral("重命名失败"),
+                                 QStringLiteral("标签已保存，但文件改名没有成功：%1").arg(error));
+        }
     }
 
-    m_library->updateTrackMetadata({updated});
-    applyEditedTrack(original, updated);
-
-    if(isPlaying) {
-        m_playerController->play();
-
-        if(resumePosition > 0) {
-            // Playback starts before the new file is decoded, so the position is restored a moment later.
-            QTimer::singleShot(600, this, [this, resumePosition] {
-                if(m_playerController->playState() != Player::PlayState::Stopped) {
-                    m_playerController->seek(resumePosition);
-                }
-            });
+    if(renamed) {
+        const QFileInfo updatedInfo{updated.filepath()};
+        if(updatedInfo.exists()) {
+            updated.setModifiedTime(updatedInfo.lastModified().toMSecsSinceEpoch());
+            updated.setFileSize(static_cast<uint64_t>(updatedInfo.size()));
         }
+
+        migrateTrackSidecars(original, updated);
+
+        // An unmanaged track has no database row to update; refreshing the in-memory library is all that
+        // can be done for it.
+        if(original.id() >= 0) {
+            m_library->updateTrackMetadata({updated});
+        }
+        else {
+            m_library->updateTracks({updated});
+        }
+
+        applyEditedTrack(original, updated);
+    }
+    else {
+        applyEditedTrack(original, edited);
+    }
+
+    if(resumePlayback) {
+        resumeAfterRename(original, renamed ? updated : original, resumePosition, wasPaused);
     }
 }
 
@@ -3436,11 +3495,15 @@ void FullScreenNowPlaying::applyEditedTrack(const Track& previous, const Track& 
 {
     const QString previousPath = previous.uniqueFilepath();
 
-    m_track = edited;
-    updateTrackInfo();
+    // Only refresh the page when it still shows the track that was edited. A song that started during the
+    // dialog or the asynchronous write must not be replaced by the one that was being edited.
+    if(m_track.isValid() && m_track.sameIdentityAs(previous)) {
+        m_track = edited;
+        updateTrackInfo();
+    }
 
     for(Track& track : m_libraryTracks) {
-        if(track.uniqueFilepath() == previousPath) {
+        if(track.sameIdentityAs(previous)) {
             track = edited;
             break;
         }
@@ -3474,17 +3537,45 @@ void FullScreenNowPlaying::migrateTrackSidecars(const Track& before, const Track
         return;
     }
 
-    // The .lrc saved beside the audio is found by the audio's own name, so a rename would otherwise
-    // leave the lyrics behind under a name nothing looks for any more.
     const QFileInfo beforeInfo{before.filepath()};
     const QFileInfo afterInfo{after.filepath()};
-    const QString oldLyrics
-        = beforeInfo.absolutePath() + QStringLiteral("/") + beforeInfo.completeBaseName() + QStringLiteral(".lrc");
-    const QString newLyrics
-        = afterInfo.absolutePath() + QStringLiteral("/") + afterInfo.completeBaseName() + QStringLiteral(".lrc");
+    const QDir beforeDir{beforeInfo.absolutePath()};
+    const QDir afterDir{afterInfo.absolutePath()};
+    const QString oldBase = beforeInfo.completeBaseName();
+    const QString newBase = afterInfo.completeBaseName();
 
-    if(oldLyrics != newLyrics && QFileInfo::exists(oldLyrics) && !QFileInfo::exists(newLyrics)) {
-        QFile::rename(oldLyrics, newLyrics);
+    // Lyrics are looked up beside the audio and in the Lyrics folders around it, with either suffix case.
+    // Moving every candidate keeps the lyrics with the song instead of leaving them under the old name.
+    const std::array<std::pair<QString, QString>, 5> lyricDirs{
+        std::pair{beforeDir.absolutePath(), afterDir.absolutePath()},
+        std::pair{beforeDir.filePath(QStringLiteral("Lyrics")), afterDir.filePath(QStringLiteral("Lyrics"))},
+        std::pair{beforeDir.filePath(QStringLiteral("lyrics")), afterDir.filePath(QStringLiteral("lyrics"))},
+        std::pair{QDir{beforeDir.absolutePath() + QStringLiteral("/..")}.absoluteFilePath(QStringLiteral("Lyrics")),
+                  QDir{afterDir.absolutePath() + QStringLiteral("/..")}.absoluteFilePath(QStringLiteral("Lyrics"))},
+        std::pair{QDir{beforeDir.absolutePath() + QStringLiteral("/..")}.absoluteFilePath(QStringLiteral("lyrics")),
+                  QDir{afterDir.absolutePath() + QStringLiteral("/..")}.absoluteFilePath(QStringLiteral("lyrics"))},
+    };
+
+    for(const auto& [oldDirPath, newDirPath] : lyricDirs) {
+        const QDir oldDir{oldDirPath};
+        if(!oldDir.exists()) {
+            continue;
+        }
+
+        const QStringList entries
+            = oldDir.entryList({QStringLiteral("*.lrc"), QStringLiteral("*.LRC")}, QDir::Files | QDir::Readable);
+        for(const QString& entry : entries) {
+            const QFileInfo candidate{oldDir.filePath(entry)};
+            if(candidate.completeBaseName().compare(oldBase, Qt::CaseInsensitive) != 0) {
+                continue;
+            }
+
+            const QString newLyrics
+                = QDir{newDirPath}.filePath(QStringLiteral("%1.%2").arg(newBase, candidate.suffix()));
+            if(!QFileInfo::exists(newLyrics)) {
+                QFile::rename(candidate.absoluteFilePath(), newLyrics);
+            }
+        }
     }
 
     // A lyric offset earned by the song is keyed by its path, so it moves with the file.
@@ -3504,6 +3595,82 @@ void FullScreenNowPlaying::migrateTrackSidecars(const Track& before, const Track
     if(oldKey != newKey && settings.contains(oldKey)) {
         settings.setValue(newKey, settings.value(oldKey));
         settings.remove(oldKey);
+    }
+}
+
+void FullScreenNowPlaying::resumeAfterRename(const Track& previous, const Track& updated, uint64_t position,
+                                             bool wasPaused)
+{
+    const Track current = m_playerController->currentTrack();
+    const bool stillTheSameTrack
+        = current.isValid() && (current.sameIdentityAs(previous) || current.sameIdentityAs(updated));
+
+    // Something else was started while the tags were written or the file was moved; leave it alone.
+    if(!stillTheSameTrack || m_playerController->playState() != Player::PlayState::Stopped) {
+        return;
+    }
+
+    m_playerController->updateCurrentTrack(updated);
+    if(!m_playerController->currentTrack().sameIdentityAs(updated)) {
+        // updateCurrentTrack matches by identity, which cannot follow the path of an unmanaged track.
+        m_playerController->changeCurrentTrack(updated);
+    }
+
+    if(position == 0 && !wasPaused) {
+        m_playerController->play();
+        return;
+    }
+
+    // The engine only knows the duration and can seek once the new file has been opened. Waiting for the
+    // seekable signal restores the position at the right moment instead of guessing a delay.
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    auto applied    = std::make_shared<bool>(false);
+
+    const auto apply = [this, updated, position, wasPaused, connection, applied]() {
+        if(*applied) {
+            return;
+        }
+
+        if(!m_playerController->currentTrack().sameIdentityAs(updated)
+           || m_playerController->playState() == Player::PlayState::Stopped) {
+            // The user moved on or stopped while the file was loading; do not seek it later.
+            *applied = true;
+            if(*connection) {
+                QObject::disconnect(*connection);
+                *connection = {};
+            }
+            return;
+        }
+
+        *applied = true;
+        if(*connection) {
+            QObject::disconnect(*connection);
+            *connection = {};
+        }
+
+        if(position > 0) {
+            m_playerController->seek(position);
+        }
+        if(wasPaused) {
+            m_playerController->pause();
+        }
+    };
+
+    *connection = QObject::connect(m_playerController, &PlayerController::currentTrackSeekableChanged, this,
+                                   [apply](bool seekable) {
+                                       if(seekable) {
+                                           apply();
+                                       }
+                                   });
+
+    m_playerController->play();
+
+    if(m_playerController->currentTrackSeekable()) {
+        QTimer::singleShot(0, this, apply);
+    }
+    else {
+        // Streams and outputs that never report seekability still get one attempt.
+        QTimer::singleShot(1000, this, apply);
     }
 }
 
@@ -3734,13 +3901,16 @@ void FullScreenNowPlaying::playTrackAt(int row)
         return;
     }
 
-    // Reuse one temp playlist so repeated picks do not pile up hidden playlists. It is rebuilt when
-    // the shown list no longer matches the tracks it holds.
+    // Reuse one temp playlist so repeated picks do not pile up hidden playlists. It is rebuilt whenever
+    // the shown list no longer matches the tracks it holds, which also catches a renamed track that is
+    // not the first entry.
     bool needsRebuild{true};
     if(m_trackListPlaylist) {
         const TrackList& held = m_trackListPlaylist->tracks();
-        needsRebuild          = static_cast<int>(held.size()) != static_cast<int>(m_libraryTracks.size())
-                             || (!held.empty() && held.front().uniqueFilepath() != m_libraryTracks.front().uniqueFilepath());
+        needsRebuild          = held.size() != m_libraryTracks.size()
+                     || !std::ranges::equal(held, m_libraryTracks, [](const Track& lhs, const Track& rhs) {
+                            return lhs.uniqueFilepath() == rhs.uniqueFilepath();
+                        });
     }
 
     if(needsRebuild) {
@@ -4124,9 +4294,16 @@ bool FullScreenNowPlaying::eventFilter(QObject* watched, QEvent* event)
         }
     }
 
-    if(inPage && widget == m_title && event->type() == QEvent::MouseButtonDblClick) {
-        editTrackInfo();
-        return true;
+    if(inPage && widget == m_title) {
+        if(event->type() == QEvent::MouseButtonPress) {
+            // QLabel ignores presses, which would bubble up to the page and start a system move in
+            // windowed mode, swallowing the double click that follows.
+            return true;
+        }
+        if(event->type() == QEvent::MouseButtonDblClick) {
+            editTrackInfo();
+            return true;
+        }
     }
 
     if(inPage && widget == m_seek) {

@@ -83,7 +83,7 @@ public:
 
     void trackWasPlayed(const Track& track);
     void setActivePlaybackTrack(const Track& track);
-    void flushPendingWrites();
+    void flushPendingWrites() override;
     void shutdownSources();
     void finishDatabaseWork();
     WriteRequest removeUnavailbleTracks() override;

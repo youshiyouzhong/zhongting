@@ -38,10 +38,10 @@ bool WindowController::isFullScreen() const
 void WindowController::setFullScreen(bool fullscreen)
 {
     if(fullscreen) {
-        m_mainWindow->setWindowState(m_mainWindow->windowState() | Qt::WindowMaximized);
+        m_mainWindow->setWindowState(m_mainWindow->windowState() | Qt::WindowFullScreen);
     }
     else {
-        m_mainWindow->setWindowState(m_mainWindow->windowState() &= ~Qt::WindowMaximized);
+        m_mainWindow->setWindowState(m_mainWindow->windowState() & ~Qt::WindowFullScreen);
     }
 }
 
@@ -53,7 +53,7 @@ void WindowController::raise()
 bool WindowController::eventFilter(QObject* watched, QEvent* event)
 {
     if(event->type() == QEvent::WindowStateChange) {
-        Q_EMIT isFullScreenChanged(m_mainWindow->windowState() & Qt::WindowMaximized);
+        Q_EMIT isFullScreenChanged(m_mainWindow->windowState() & Qt::WindowFullScreen);
     }
 
     if(event->type() == QEvent::ShowToParent) {

@@ -235,6 +235,8 @@ public:
     virtual void updateTrackMetadata(const TrackList& tracks) = 0;
     /** Updates the metadata in the database for @p tracks and writes metadata to files.  */
     virtual WriteRequest writeTrackMetadata(const TrackList& tracks) = 0;
+    /** Writes metadata and statistics that were deferred because their file was being played. */
+    virtual void flushPendingWrites() { }
     /*!
      * Writes the covers specified in @p coverData to all files in @p tracks.
      * @note if a cover's data is empty/null, it will be removed from the file.

@@ -242,11 +242,23 @@ Track TrackInfoDialog::editedTrack() const
 
     const QString yearText = m_year->text().trimmed();
     if(yearText.isEmpty()) {
-        edited.setYear(0);
         edited.setDate({});
     }
     else {
-        edited.setYear(yearText.toInt());
+        const int year = yearText.toInt();
+        if(year <= 0) {
+            edited.setDate({});
+        }
+        else {
+            // The tag writer stores Date, so the year has to reach the date string as well. Keep the
+            // month and day of an existing full date rather than dropping them.
+            const QString currentDate = edited.date();
+            QString date              = QString::number(year);
+            if(currentDate.size() > 4 && currentDate.left(4).toInt() == edited.year()) {
+                date += currentDate.mid(4);
+            }
+            edited.setDate(date);
+        }
     }
 
     edited.setTrackNumber(m_trackNumber->text().trimmed());
@@ -275,7 +287,18 @@ void TrackInfoDialog::accept()
     // kept out of reach rather than shown and refused later.
     m_rename->setEnabled(hasLocalFile);
 
-    if(renameFile()) {
+    const QString yearText = m_year->text().trimmed();
+    if(!yearText.isEmpty()) {
+        bool ok{false};
+        const int year = yearText.toInt(&ok);
+        if(!ok || year <= 0 || year > 9999) {
+            QMessageBox::warning(this, windowTitle(), tr("年份请输入有效的数字，例如 2004。"));
+            m_year->setFocus();
+            return;
+        }
+    }
+
+    if(m_rename->isEnabled() && m_rename->isChecked()) {
         const QString name = newFileName();
 
         if(name.isEmpty()) {
