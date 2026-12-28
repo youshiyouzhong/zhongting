@@ -191,6 +191,11 @@ set(SOURCES
     conversion/encoderprofiledialog.h
     conversion/encoderprofiletablemodel.cpp
     conversion/encoderprofiletablemodel.h
+    copy/copyaction.h
+    copy/copyactionhandler.cpp
+    copy/copyactionhandler.h
+    copy/copyactionregistry.cpp
+    copy/copyactionregistry.h
     coverprovider.cpp
     coverrepository.cpp
     dialog/aboutdialog.cpp
@@ -374,6 +379,8 @@ set(SOURCES
     menubar/playbackmenu.h
     menubar/viewmenu.cpp
     menubar/viewmenu.h
+    metadatadestinations.cpp
+    metadatadestinations.h
     metadatalookup/lookupresultsmodel.cpp
     metadatalookup/lookupresultsmodel.h
     metadatalookup/metadataapply.cpp
@@ -593,6 +600,8 @@ set(SOURCES
     settings/context/staticcontextmenupage.cpp
     settings/context/trackcontextmenupage.cpp
     settings/context/trackcontextmenupage.h
+    settings/copy/copyactionspage.cpp
+    settings/copy/copyactionspage.h
     settings/generalpage.cpp
     settings/generalpage.h
     settings/guibackgroundpage.cpp
@@ -679,8 +688,13 @@ set(SOURCES
     settings/plugins/pluginsmodel.h
     settings/plugins/pluginspage.cpp
     settings/plugins/pluginspage.h
-    settings/search/searchactionsmodel.cpp
-    settings/search/searchactionsmodel.h
+    settings/registrytablemodel.h
+    settings/registrytableview.cpp
+    settings/registrytableview.h
+    settings/scriptactionseditor.cpp
+    settings/scriptactionseditor.h
+    settings/scriptactionsmodel.cpp
+    settings/scriptactionsmodel.h
     settings/search/searchactionspage.cpp
     settings/search/searchactionspage.h
     settings/searchpage.cpp
@@ -936,6 +950,8 @@ set(SOURCES
     widgets/pixmapfadecontroller.h
     widgets/playbackmodemenu.cpp
     widgets/popuplineedit.cpp
+    widgets/reseteditor.cpp
+    widgets/reseteditor.h
     widgets/scriptlineedit.cpp
     widgets/seekcontainer.cpp
     widgets/singletabbedwidget.cpp

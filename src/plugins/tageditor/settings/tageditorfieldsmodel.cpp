@@ -23,10 +23,6 @@
 
 #include <core/track.h>
 
-#include <QLoggingCategory>
-
-Q_LOGGING_CATEGORY(TAGEDITOR_MODEL, "fy.tageditor")
-
 using namespace Qt::StringLiterals;
 
 namespace Fooyin::TagEditor {
@@ -45,121 +41,51 @@ void normaliseMultiValueField(TagEditorField& field)
 }
 } // namespace
 
-TagEditorFieldItem::TagEditorFieldItem()
-    : TagEditorFieldItem{{}, nullptr}
-{ }
-
-TagEditorFieldItem::TagEditorFieldItem(TagEditorField field, TagEditorFieldItem* parent)
-    : TreeStatusItem{parent}
-    , m_field{std::move(field)}
-{ }
-
-TagEditorField TagEditorFieldItem::field() const
-{
-    return m_field;
-}
-
-void TagEditorFieldItem::changeField(const TagEditorField& field)
-{
-    m_field = field;
-}
-
 TagEditorFieldsModel::TagEditorFieldsModel(TagEditorFieldRegistry* registry, QObject* parent)
-    : ExtendableTableModel{parent}
+    : RegistryTableModel{parent}
     , m_fieldRegistry{registry}
 { }
 
 void TagEditorFieldsModel::populate()
 {
-    beginResetModel();
-    m_root = {};
-    m_nodes.clear();
+    setItems(m_fieldRegistry->items());
+}
 
-    const auto fields = m_fieldRegistry->items();
-
-    for(const auto& field : fields) {
-        if(field.name.isEmpty()) {
+ExtendableTableModel::ValidationError TagEditorFieldsModel::firstError() const
+{
+    for(int i{0}; i < rowCount({}); ++i) {
+        const auto& node = m_rows[i];
+        if(node.status() == Row::Removed || node.status() == Row::None || isEmptyDraft(node)) {
             continue;
         }
-        auto* child = m_nodes.emplace_back(std::make_unique<TagEditorFieldItem>(field, &m_root)).get();
-        m_root.insertChild(field.index, child);
-    }
 
-    endResetModel();
+        const auto& field = node.value;
+        if(field.name.trimmed().isEmpty()) {
+            return {.index = index(i, 2, {}), .message = tr("Enter a name for the field in row %1.").arg(i + 1)};
+        }
+        if(field.scriptField.trimmed().isEmpty()) {
+            return {.index = index(i, 3, {}), .message = tr("Enter a field for ‘%1’.").arg(field.name)};
+        }
+        if(std::ranges::any_of(m_rows, [&](const auto& other) {
+               return &other != &node && other.status() != Row::Removed
+                   && other.value.scriptField.compare(field.scriptField, Qt::CaseInsensitive) == 0;
+           })) {
+            return {.index   = index(i, 3, {}),
+                    .message = tr("The field ‘%1’ is already in use.").arg(field.scriptField)};
+        }
+    }
+    return {};
 }
 
 void TagEditorFieldsModel::processQueue()
 {
-    std::vector<int> rowsToRemove;
-
-    for(auto& node : m_nodes) {
-        const auto status    = node->status();
-        TagEditorField field = node->field();
-
-        switch(status) {
-            case TagEditorFieldItem::Added: {
-                if(field.scriptField.isEmpty() || hasField(field.scriptField, field.id)) {
-                    break;
-                }
-
-                normaliseMultiValueField(field);
-
-                const TagEditorField addedField = m_fieldRegistry->addItem(field);
-                if(addedField.isValid()) {
-                    node->changeField(addedField);
-                    node->setStatus(TagEditorFieldItem::None);
-                }
-                else {
-                    qCWarning(TAGEDITOR_MODEL) << "Field could not be added:" << field.name;
-                }
-                break;
-            }
-            case TagEditorFieldItem::Removed: {
-                if(m_fieldRegistry->removeById(field.id)) {
-                    beginRemoveRows({}, node->row(), node->row());
-                    m_root.removeChild(node->row());
-                    endRemoveRows();
-                    rowsToRemove.push_back(field.index);
-                }
-                else {
-                    qCWarning(TAGEDITOR_MODEL) << "Field could not be removed:" << field.name;
-                }
-                break;
-            }
-            case TagEditorFieldItem::Changed: {
-                if(const auto existingItem = m_fieldRegistry->itemById(field.id)) {
-                    if(field == existingItem.value()) {
-                        node->setStatus(TagEditorFieldItem::None);
-                        break;
-                    }
-                    if(existingItem->scriptField != field.scriptField && hasField(field.scriptField, field.id)) {
-                        break;
-                    }
-                }
-
-                normaliseMultiValueField(field);
-
-                if(m_fieldRegistry->changeItem(field)) {
-                    if(const auto item = m_fieldRegistry->itemById(field.id)) {
-                        node->changeField(item.value());
-                        node->setStatus(TagEditorFieldItem::None);
-                    }
-                }
-                else {
-                    qCWarning(TAGEDITOR_MODEL) << "Field could not be changed:" << field.name;
-                }
-                break;
-            }
-            case TagEditorFieldItem::None:
-                break;
+    for(auto& row : m_rows) {
+        if(row.status() == Row::Changed || row.status() == Row::Added) {
+            normaliseMultiValueField(row.value);
         }
     }
-
-    for(const auto& index : rowsToRemove) {
-        std::erase_if(m_nodes, [index](const auto& node) { return node->field().index == index; });
-    }
-
-    invalidateData();
+    m_fieldRegistry->applyItems(pendingItems());
+    populate();
 }
 
 Qt::ItemFlags TagEditorFieldsModel::flags(const QModelIndex& index) const
@@ -168,15 +94,14 @@ Qt::ItemFlags TagEditorFieldsModel::flags(const QModelIndex& index) const
         return Qt::NoItemFlags;
     }
 
-    auto flags = ExtendableTableModel::flags(index);
+    auto flags = RegistryTableModel::flags(index);
     flags |= Qt::ItemIsEditable;
 
     if(index.column() == 1 || index.column() == 4) {
         flags |= Qt::ItemIsUserCheckable;
     }
     else if(index.column() == 5) {
-        auto* item = static_cast<TagEditorFieldItem*>(index.internalPointer());
-        if(item && canFieldBeMultiValue(item->field())) {
+        if(canFieldBeMultiValue(m_rows[index.row()].value)) {
             flags |= Qt::ItemIsUserCheckable;
         }
         else {
@@ -223,7 +148,7 @@ QVariant TagEditorFieldsModel::data(const QModelIndex& index, int role) const
         return {};
     }
 
-    auto* item       = static_cast<TagEditorFieldItem*>(index.internalPointer());
+    const auto& item = m_rows[index.row()];
     const int column = index.column();
 
     if(role == Qt::TextAlignmentRole) {
@@ -243,28 +168,28 @@ QVariant TagEditorFieldsModel::data(const QModelIndex& index, int role) const
     }
 
     if(role == Qt::FontRole) {
-        return item->font();
+        return item.font();
     }
 
     if(role == Qt::UserRole) {
-        return QVariant::fromValue(item->field());
+        return QVariant::fromValue(item.value);
     }
 
     if(role == Qt::CheckStateRole) {
         if(column == 1) {
-            if(item->field().isEnabled) {
+            if(item.value.isEnabled) {
                 return Qt::Checked;
             }
             return Qt::Unchecked;
         }
         if(column == 4) {
-            if(item->field().multiline) {
+            if(item.value.multiline) {
                 return Qt::Checked;
             }
             return Qt::Unchecked;
         }
         if(column == 5) {
-            if(canFieldBeMultiValue(item->field()) && item->field().multivalue) {
+            if(canFieldBeMultiValue(item.value) && item.value.multivalue) {
                 return Qt::Checked;
             }
             return Qt::Unchecked;
@@ -274,14 +199,14 @@ QVariant TagEditorFieldsModel::data(const QModelIndex& index, int role) const
     if(role == Qt::DisplayRole || role == Qt::EditRole) {
         switch(column) {
             case 0:
-                return item->field().index;
+                return index.row();
             case 2: {
-                const QString& name = item->field().name;
-                return !name.isEmpty() ? name : u"<enter name here>"_s;
+                const QString& name = item.value.name;
+                return role == Qt::EditRole || !name.isEmpty() ? name : u"<enter name here>"_s;
             }
             case 3: {
-                const QString& field = item->field().scriptField;
-                return !field.isEmpty() ? field : u"<enter field here>"_s;
+                const QString& field = item.value.scriptField;
+                return role == Qt::EditRole || !field.isEmpty() ? field : u"<enter field here>"_s;
             }
             default:
                 break;
@@ -293,13 +218,13 @@ QVariant TagEditorFieldsModel::data(const QModelIndex& index, int role) const
 
 bool TagEditorFieldsModel::setData(const QModelIndex& index, const QVariant& value, int role)
 {
-    if(role != Qt::EditRole && role != Qt::CheckStateRole) {
+    if(!checkIndex(index, CheckIndexOption::IndexIsValid) || (role != Qt::EditRole && role != Qt::CheckStateRole)) {
         return false;
     }
 
-    auto* item           = static_cast<TagEditorFieldItem*>(index.internalPointer());
+    auto& item           = m_rows[index.row()];
     const int column     = index.column();
-    TagEditorField field = item->field();
+    TagEditorField field = item.value;
 
     if(role == Qt::CheckStateRole) {
         const bool checked = value.value<Qt::CheckState>() == Qt::Checked;
@@ -320,7 +245,7 @@ bool TagEditorFieldsModel::setData(const QModelIndex& index, const QVariant& val
     switch(index.column()) {
         case 2: {
             if(value.toString() == u"<enter name here>"_s || field.name == value.toString()) {
-                if(item->status() == TagEditorFieldItem::Added) {
+                if(isEmptyDraft(item)) {
                     Q_EMIT pendingRowCancelled();
                 }
                 return false;
@@ -336,38 +261,22 @@ bool TagEditorFieldsModel::setData(const QModelIndex& index, const QVariant& val
                 return false;
             }
 
-            field.scriptField = setValue;
+            field.scriptField = std::move(setValue);
             break;
         }
         default:
             break;
     }
 
-    if(item->status() == TagEditorFieldItem::None) {
-        item->setStatus(TagEditorFieldItem::Changed);
+    if(item.status() == Row::None) {
+        item.setStatus(Row::Changed);
     }
 
-    item->changeField(field);
+    item.value = std::move(field);
     Q_EMIT dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(columnCount({}) - 1),
                        {Qt::FontRole, Qt::DisplayRole, Qt::CheckStateRole});
 
     return true;
-}
-
-QModelIndex TagEditorFieldsModel::index(int row, int column, const QModelIndex& parent) const
-{
-    if(!hasIndex(row, column, parent)) {
-        return {};
-    }
-
-    const TagEditorFieldItem* item = m_root.child(row);
-
-    return createIndex(row, column, item);
-}
-
-int TagEditorFieldsModel::rowCount(const QModelIndex& /*parent*/) const
-{
-    return m_root.childCount();
 }
 
 int TagEditorFieldsModel::columnCount(const QModelIndex& /*parent*/) const
@@ -375,133 +284,9 @@ int TagEditorFieldsModel::columnCount(const QModelIndex& /*parent*/) const
     return 6;
 }
 
-bool TagEditorFieldsModel::removeRows(int row, int count, const QModelIndex& /*parent*/)
+bool TagEditorFieldsModel::isEmptyDraft(const Row& row) const
 {
-    for(int i{row}; i < row + count; ++i) {
-        const QModelIndex& index = this->index(i, 0, {});
-
-        if(!index.isValid()) {
-            return false;
-        }
-
-        auto* item = static_cast<TagEditorFieldItem*>(index.internalPointer());
-        if(item) {
-            if(item->status() == TagEditorFieldItem::Added) {
-                beginRemoveRows({}, i, i);
-                m_root.removeChild(i);
-                endRemoveRows();
-                m_nodes.erase(m_nodes.begin() + i);
-            }
-            else if(!item->field().isDefault) {
-                item->setStatus(TagEditorFieldItem::Removed);
-            }
-        }
-    }
-
-    invalidateData();
-
-    return true;
-}
-
-void TagEditorFieldsModel::addPendingRow()
-{
-    const int index = static_cast<int>(m_nodes.size());
-
-    TagEditorField field;
-    field.index = index;
-
-    auto* item = m_nodes.emplace_back(std::make_unique<TagEditorFieldItem>(field, &m_root)).get();
-
-    item->setStatus(TagEditorFieldItem::Added);
-
-    const int row = m_root.childCount();
-    beginInsertRows({}, row, row);
-    m_root.appendChild(item);
-    endInsertRows();
-}
-
-void TagEditorFieldsModel::removePendingRow()
-{
-    const int row = rowCount({}) - 1;
-    beginRemoveRows({}, row, row);
-    m_root.removeChild(row);
-    endRemoveRows();
-}
-
-void TagEditorFieldsModel::moveRowsUp(const QModelIndexList& indexes)
-{
-    const int row = indexes.front().row() - 1;
-    if(row < 0) {
-        return;
-    }
-
-    const auto children = std::views::transform(
-        indexes, [](const QModelIndex& index) { return static_cast<TagEditorFieldItem*>(index.internalPointer()); });
-
-    int currRow{row};
-    const int firstRow = children.front()->row();
-    const int lastRow  = static_cast<int>(firstRow + children.size()) - 1;
-
-    beginMoveRows({}, firstRow, lastRow, {}, row);
-
-    for(auto* childItem : children) {
-        childItem->resetRow();
-        const int oldRow = childItem->row();
-        m_root.moveChild(oldRow, currRow);
-        Utils::move(m_nodes, oldRow, currRow);
-        ++currRow;
-    }
-
-    m_root.resetChildren();
-    adjustIndicies();
-
-    endMoveRows();
-}
-
-void TagEditorFieldsModel::moveRowsDown(const QModelIndexList& indexes)
-{
-    const int row = indexes.back().row() + 2;
-    if(row > rowCount({})) {
-        return;
-    }
-
-    const auto children = std::views::transform(
-        indexes, [](const QModelIndex& index) { return static_cast<TagEditorFieldItem*>(index.internalPointer()); });
-
-    const int firstRow = children.front()->row();
-    const int lastRow  = static_cast<int>(firstRow + children.size()) - 1;
-
-    beginMoveRows({}, firstRow, lastRow, {}, row);
-
-    for(auto* childItem : children) {
-        childItem->resetRow();
-        const int oldRow = childItem->row();
-        m_root.moveChild(oldRow, row);
-        Utils::move(m_nodes, oldRow, row - 1);
-    }
-
-    m_root.resetChildren();
-    adjustIndicies();
-
-    endMoveRows();
-}
-
-bool TagEditorFieldsModel::hasField(const QString& field, int id) const
-{
-    return std::ranges::any_of(m_nodes, [&field, id](const auto& node) {
-        const auto modelField = node->field();
-        return modelField.scriptField == field && modelField.id != id;
-    });
-}
-
-void TagEditorFieldsModel::adjustIndicies()
-{
-    for(int i{0}; const auto& item : m_nodes) {
-        auto field = item->field();
-        if(std::exchange(field.index, i++) != field.index) {
-            item->changeField(field);
-            item->setStatus(TagEditorFieldItem::Changed);
-        }
-    }
+    return row.status() == Row::Added && row.value.isEnabled && !row.value.multiline && !row.value.multivalue
+        && row.value.name.trimmed().isEmpty() && row.value.scriptField.trimmed().isEmpty();
 }
 } // namespace Fooyin::TagEditor

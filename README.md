@@ -39,6 +39,8 @@
 - 支持 FLAC、MP3、MP4、Vorbis、Opus、WavPack、WAV、AIFF、MKA、Musepack、Monkey's Audio 等主流音频格式与容器
 - 可选插件扩展 VGM 与各类音轨／模块音乐格式，并可直接播放压缩包内的文件
 - 支持 CUE 分轨，含内嵌 CUE
+- 支持音频 CD 播放与抓轨，整盘可做完整性校验与 AccurateRip 验证
+- 网络电台发现与远程音频流播放
 - 无缝播放与位精确（bit-perfect）输出
 - 以播放列表或以播放队列为主的两种播放方式
 - 暂停、停止、跳转、切歌与自动衔接均可配置淡入淡出与交叉淡化

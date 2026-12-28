@@ -330,7 +330,7 @@ UnifiedMusicLibraryPrivate::UnifiedMusicLibraryPrivate(UnifiedMusicLibrary* self
     , m_settings{settings}
     , m_metadataStore{std::make_shared<TrackMetadataStore>()}
     , m_writes{self, std::make_unique<TrackDatabaseManager>(dbPool, audioLoader, settings, m_metadataStore),
-               libraryManager->sourceRegistry(), settings}
+               libraryManager->sourceRegistry(), audioLoader, settings}
     , m_scans{self,
               std::make_unique<LibraryScanner>(std::move(dbPool), std::move(playlistLoader), m_metadataStore,
                                                std::move(audioLoader), std::move(remoteIo)),
@@ -1336,7 +1336,17 @@ void UnifiedMusicLibrary::updateTrackMetadata(const TrackList& tracks)
 
 WriteRequest UnifiedMusicLibrary::writeTrackMetadata(const TrackList& tracks)
 {
-    return p->m_writes.writeUpdatedTracks(tracks);
+    std::vector<MetadataWrite> writes;
+    writes.reserve(tracks.size());
+    for(const auto& track : tracks) {
+        writes.push_back({.track = track});
+    }
+    return handleMetadataWrites(std::move(writes));
+}
+
+WriteRequest UnifiedMusicLibrary::handleMetadataWrites(std::vector<MetadataWrite> writes)
+{
+    return p->m_writes.writeUpdatedTracks(std::move(writes));
 }
 
 WriteRequest UnifiedMusicLibrary::writeTrackCovers(const TrackCoverData& tracks)

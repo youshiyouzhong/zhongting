@@ -50,14 +50,16 @@ public:
     void apply() override;
     void reset() override;
 
+    [[nodiscard]] QString validationError() const override;
+
 private:
     void updateButtonState();
     void updateHint();
 
     TagEditorFieldRegistry* m_registry;
     SettingsManager* m_settings;
-    ExtendableTableView* m_fieldList;
     TagEditorFieldsModel* m_model;
+    RegistryTableView* m_fieldList;
     QCheckBox* m_editValuesOnSingleClick;
     QLabel* m_hintLabel;
 };
@@ -65,13 +67,12 @@ private:
 TagEditorFieldsPageWidget::TagEditorFieldsPageWidget(TagEditorFieldRegistry* registry, SettingsManager* settings)
     : m_registry{registry}
     , m_settings{settings}
-    , m_fieldList{new ExtendableTableView(this)}
     , m_model{new TagEditorFieldsModel(m_registry, this)}
+    , m_fieldList{new RegistryTableView(m_model, this)}
     , m_editValuesOnSingleClick{new QCheckBox(tr("Edit values on single click"), this)}
     , m_hintLabel{new HintLabel(this)}
 {
-    m_fieldList->setExtendableModel(m_model);
-    m_fieldList->setTools(ExtendableTableView::Move);
+    setProperty(InlineValidationProperty, true);
 
     auto* checkDelegate = new CheckBoxDelegate(this);
     m_fieldList->setItemDelegateForColumn(1, checkDelegate);
@@ -123,22 +124,14 @@ void TagEditorFieldsPageWidget::reset()
     updateHint();
 }
 
+QString TagEditorFieldsPageWidget::validationError() const
+{
+    return m_fieldList->validate([this] { return m_model->firstError(); }).message;
+}
+
 void TagEditorFieldsPageWidget::updateButtonState()
 {
-    const auto selection = m_fieldList->selectionModel()->selectedIndexes();
-    const bool isEmpty   = selection.empty();
-
-    bool canMoveUp{false};
-    bool canMoveDown{false};
-
-    if(!isEmpty) {
-        canMoveUp   = selection.front().row() > 0;
-        canMoveDown = selection.back().row() < m_registry->count() - 1;
-    }
-
-    m_fieldList->removeRowAction()->setEnabled(!isEmpty);
-    m_fieldList->moveUpAction()->setEnabled(!isEmpty && canMoveUp);
-    m_fieldList->moveDownAction()->setEnabled(!isEmpty && canMoveDown);
+    m_fieldList->removeRowAction()->setEnabled(m_fieldList->selectionModel()->hasSelection());
 }
 
 void TagEditorFieldsPageWidget::updateHint()

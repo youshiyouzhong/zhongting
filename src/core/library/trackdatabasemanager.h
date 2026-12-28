@@ -22,11 +22,13 @@
 #include "database/trackdatabase.h"
 
 #include <core/engine/audioinput.h>
+#include <core/library/musiclibrary.h>
 #include <core/library/playbackstatistics.h>
 #include <core/trackmetadatastore.h>
 #include <utils/database/dbconnectionhandler.h>
 #include <utils/worker.h>
 
+#include <map>
 #include <memory>
 #include <stop_token>
 #include <vector>
@@ -86,9 +88,10 @@ public Q_SLOTS:
     void removeUnavailbleTracks(const Fooyin::TrackList& tracks, std::stop_token workerToken);
     void cleanupTracks(std::stop_token workerToken);
 
-    void updateTracks(const Fooyin::TrackList& tracks, bool write, int operationId, std::stop_token stopToken,
+    void updateTracks(const std::vector<MetadataWrite>& writes, bool write, int operationId, std::stop_token stopToken,
                       std::stop_token workerToken, std::optional<Track::Stats> fileTagStats = {},
-                      bool statisticsCommitted = false);
+                      bool statisticsCommitted                                      = false,
+                      const std::map<int, MetadataOverrides::LocalEdit>& localEdits = {});
     void writeCovers(const Fooyin::TrackCoverData& tracks, int operationId, std::stop_token stopToken,
                      std::stop_token workerToken);
     void deleteTracks(const Fooyin::TrackList& tracks, int operationId, std::stop_token stopToken,

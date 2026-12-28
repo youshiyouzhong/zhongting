@@ -34,6 +34,7 @@
 #include "controls/replaygainmodeselector.h"
 #include "controls/seekbar.h"
 #include "controls/volumecontrol.h"
+#include "copy/copyactionhandler.h"
 #include "dialog/playbackpropertiestab.h"
 #include "dirbrowser/dirbrowser.h"
 #include "dsp/dsppresetregistry.h"
@@ -537,7 +538,7 @@ void Widgets::registerWidgets()
     provider->setSubMenus(u"LibrarySwitcher"_s, {tr("Filters")});
 }
 
-void Widgets::registerPages(SearchActionHandler& searchActions)
+void Widgets::registerPages(SearchActionHandler& searchActions, CopyActionHandler& copyActions)
 {
     new GeneralPage(m_settings, this);
     new GuiGeneralPage(m_gui->layoutProvider(), m_gui->editableLayout(), m_gui->themeRegistry(),
@@ -545,6 +546,7 @@ void Widgets::registerPages(SearchActionHandler& searchActions)
     new GuiTrackDisplayPage(m_settings, this);
     new GuiBackgroundPage(m_settings, this);
     new SelectionInfoSettingsPage(m_selectionInfoFieldRegistry, m_settings, this);
+    copyActions.registerSettingsPage();
     new GuiLayoutPage(m_gui->layoutProvider(), m_gui->editableLayout(), m_gui->widgetProvider(), m_settings, this);
     new GuiThemesPage(m_gui->themeRegistry(), m_settings, m_gui->widgetProvider(), m_gui->actionManager(), m_window,
                       this);
@@ -1151,7 +1153,9 @@ void Widgets::registerPropertiesTabs()
     });
     m_gui->propertiesDialog()->addTab(tr("ReplayGain"), [this](const TrackList& tracks) {
         const bool canWrite = std::ranges::all_of(tracks, [this](const Track& track) {
-            return track.isMetadataEditable(m_core->audioLoader()->canWriteMetadata(track));
+            const auto destination = m_core->audioLoader()->metadataEditDestination(track);
+            return destination != MetadataEditDestination::Unavailable
+                && (destination != MetadataEditDestination::Database || track.isDatabaseOnlyMetadata());
         });
         return new ReplayGainWidget(m_core->library(), tracks, !canWrite, m_settings, m_window);
     });

@@ -47,21 +47,23 @@ public:
     void apply() override;
     void reset() override;
 
+    [[nodiscard]] QString validationError() const override;
+
 private:
     void updateButtonState();
 
     SelectionInfoFieldRegistry* m_registry;
-    ExtendableTableView* m_fieldList;
     SelectionInfoFieldsModel* m_model;
+    RegistryTableView* m_fieldList;
 };
 
 SelectionInfoSettingsPageWidget::SelectionInfoSettingsPageWidget(SelectionInfoFieldRegistry* registry)
     : m_registry{registry}
-    , m_fieldList{new ExtendableTableView(this)}
     , m_model{new SelectionInfoFieldsModel(registry, this)}
+    , m_fieldList{new RegistryTableView(m_model, this)}
 {
-    m_fieldList->setExtendableModel(m_model);
-    m_fieldList->setTools(ExtendableTableView::Move);
+    setProperty(InlineValidationProperty, true);
+
     m_fieldList->setItemDelegateForColumn(1, new CheckBoxDelegate(this));
     m_fieldList->hideColumn(0);
     m_fieldList->setExtendableColumn(2);
@@ -108,16 +110,14 @@ void SelectionInfoSettingsPageWidget::reset()
     updateButtonState();
 }
 
+QString SelectionInfoSettingsPageWidget::validationError() const
+{
+    return m_fieldList->validate([this] { return m_model->firstError(); }).message;
+}
+
 void SelectionInfoSettingsPageWidget::updateButtonState()
 {
-    const auto selection   = m_fieldList->selectionModel()->selectedIndexes();
-    const bool isEmpty     = selection.empty();
-    const bool canMoveUp   = !isEmpty && selection.front().row() > 0;
-    const bool canMoveDown = !isEmpty && selection.back().row() < m_model->rowCount({}) - 1;
-
-    m_fieldList->removeRowAction()->setEnabled(!isEmpty);
-    m_fieldList->moveUpAction()->setEnabled(canMoveUp);
-    m_fieldList->moveDownAction()->setEnabled(canMoveDown);
+    m_fieldList->removeRowAction()->setEnabled(m_fieldList->selectionModel()->hasSelection());
 }
 
 SelectionInfoSettingsPage::SelectionInfoSettingsPage(SelectionInfoFieldRegistry* registry, SettingsManager* settings,

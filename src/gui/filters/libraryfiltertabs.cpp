@@ -33,6 +33,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMenu>
+#include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
@@ -51,6 +52,7 @@ LibraryFilterTabs::LibraryFilterTabs(LibraryFilterRegistry* registry, MusicLibra
     , m_tabs{new SingleTabbedWidget(this)}
     , m_allLibraryName{tr("All")}
     , m_allLibraryIndex{0}
+    , m_movingTab{false}
     , m_rememberLastFilter{false}
     , m_lastFilterId{-1}
 {
@@ -80,7 +82,7 @@ LibraryFilterTabs::LibraryFilterTabs(LibraryFilterRegistry* registry, MusicLibra
         }
         setupTabs();
     });
-    QObject::connect(m_library, &MusicLibrary::activeLibraryFiltersChanged, this, [this] { setupTabs(); });
+    QObject::connect(m_library, &MusicLibrary::activeLibraryFiltersChanged, this, &LibraryFilterTabs::syncActiveTab);
 }
 
 QString LibraryFilterTabs::name() const
@@ -180,18 +182,7 @@ void LibraryFilterTabs::setupTabs()
         }
     }
 
-    int activeIndex{m_allLibraryIndex};
-    const LibraryFilterList activeFilters = m_library->activeLibraryFilters();
-    if(activeFilters.size() == 1) {
-        for(int index{0}; index < m_tabs->count(); ++index) {
-            if(m_tabs->tabBar()->tabData(index).toInt() == activeFilters.front().id) {
-                activeIndex = index;
-                break;
-            }
-        }
-    }
-
-    m_tabs->setCurrentIndex(activeIndex);
+    syncActiveTab();
     // Workaround for issue where QTabBar is scrolled to the right when initialised, hiding tabs before current.
     m_tabs->tabBar()->adjustSize();
 }
@@ -390,6 +381,25 @@ FyWidget* LibraryFilterTabs::exchangeWidgetImpl(int index, FyWidget* newWidget)
     return previous;
 }
 
+void LibraryFilterTabs::syncActiveTab()
+{
+    const QSignalBlocker blocker{m_tabs};
+
+    int activeIndex{m_allLibraryIndex};
+
+    const LibraryFilterList activeFilters = m_library->activeLibraryFilters();
+    if(activeFilters.size() == 1) {
+        for(int index{0}; index < m_tabs->count(); ++index) {
+            if(m_tabs->tabBar()->tabData(index).toInt() == activeFilters.front().id) {
+                activeIndex = index;
+                break;
+            }
+        }
+    }
+
+    m_tabs->setCurrentIndex(activeIndex);
+}
+
 void LibraryFilterTabs::filterChanged(const LibraryFilter& filter)
 {
     auto activeFilters = m_library->activeLibraryFilters();
@@ -404,7 +414,9 @@ void LibraryFilterTabs::filterChanged(const LibraryFilter& filter)
         m_library->setActiveLibraryFilters(std::move(activeFilters));
     }
 
-    setupTabs();
+    if(!m_movingTab) {
+        setupTabs();
+    }
 }
 
 void LibraryFilterTabs::activateCurrent()
@@ -421,9 +433,10 @@ void LibraryFilterTabs::activateCurrent()
     }
 }
 
-void LibraryFilterTabs::tabMoved(int /*from*/, int to)
+void LibraryFilterTabs::tabMoved(int from, int to)
 {
-    const int movedId = m_tabs->tabBar()->tabData(to).toInt();
+    const int oldPosition = from > m_allLibraryIndex ? from - 1 : from;
+    const int movedId     = m_tabs->tabBar()->tabData(to).toInt();
 
     std::vector<int> visibleFilterIds;
     for(int index{0}; index < m_tabs->count(); ++index) {
@@ -436,50 +449,23 @@ void LibraryFilterTabs::tabMoved(int /*from*/, int to)
         }
     }
 
-    std::vector<int> currentVisibleFilterIds;
-    auto filters = m_registry->items();
-    for(const LibraryFilter& filter : filters) {
-        if(filter.isEnabled) {
-            currentVisibleFilterIds.push_back(filter.id);
-        }
-    }
-    if(visibleFilterIds == currentVisibleFilterIds) {
+    // Crossing only the All Library tab leaves the filter order unchanged
+    const int position = to > m_allLibraryIndex ? to - 1 : to;
+    auto moved         = m_registry->itemById(movedId);
+    if(!moved || position == oldPosition) {
         return;
     }
 
-    const auto movedPosition = std::ranges::find(visibleFilterIds, movedId);
-    if(movedId < 0 || movedPosition == visibleFilterIds.end()) {
-        return;
-    }
-
-    const auto moved = std::ranges::find(filters, movedId, &LibraryFilter::id);
-    if(moved == filters.end()) {
-        return;
-    }
-
-    LibraryFilter movedFilter{*moved};
-    filters.erase(moved);
-
-    auto insertion = filters.end();
-    if(movedPosition + 1 != visibleFilterIds.end()) {
-        const int nextId = *(movedPosition + 1);
-        insertion        = std::ranges::find(filters, nextId, &LibraryFilter::id);
-    }
-    else if(movedPosition != visibleFilterIds.begin()) {
-        const int previousId = *(movedPosition - 1);
-        const auto previous  = std::ranges::find(filters, previousId, &LibraryFilter::id);
-        if(previous != filters.end()) {
-            insertion = previous + 1;
+    const bool last       = std::cmp_equal(position + 1, visibleFilterIds.size());
+    const int neighbourId = visibleFilterIds.at(last ? position - 1 : position + 1);
+    if(const auto neighbour = m_registry->itemById(neighbourId)) {
+        int index = neighbour->index + (last ? 1 : 0);
+        if(moved->index < index) {
+            --index;
         }
-    }
-    filters.insert(insertion, std::move(movedFilter));
-
-    for(int index{0}; std::cmp_less(index, filters.size()); ++index) {
-        LibraryFilter& filter = filters.at(index);
-        if(filter.index != index) {
-            filter.index = index;
-            m_registry->changeItem(filter);
-        }
+        moved->index = index;
+        const QScopedValueRollback guard{m_movingTab, true};
+        m_registry->changeItem(*moved);
     }
 }
 
@@ -506,7 +492,7 @@ void LibraryFilterTabs::showContextMenu(const QPoint& pos)
 
     const int index = m_tabs->tabBar()->tabAt(pos);
     if(index >= 0) {
-        auto* rename = menu->addAction(tr("Rename tab"));
+        const auto* rename = menu->addAction(tr("Rename tab"));
         QObject::connect(rename, &QAction::triggered, m_tabs->tabBar(),
                          [tabBar = m_tabs->tabBar(), index] { tabBar->showEditor(index); });
     }
@@ -535,7 +521,7 @@ void LibraryFilterTabs::showContextMenu(const QPoint& pos)
 
     menu->addSeparator();
 
-    auto* manage = menu->addAction(tr("Manage library filters…"));
+    const auto* manage = menu->addAction(tr("Manage library filters…"));
     QObject::connect(manage, &QAction::triggered, this,
                      [this] { m_settings->settingsDialog()->openAtPage(Id{Constants::Page::Filters}); });
 

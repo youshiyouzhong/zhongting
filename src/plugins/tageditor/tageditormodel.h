@@ -27,7 +27,6 @@
 #include <utils/tablemodel.h>
 
 namespace Fooyin {
-enum class CueEditDestination : uint8_t;
 class SettingsManager;
 
 namespace TagEditor {
@@ -47,10 +46,16 @@ public:
 
     void populate(TagEditorDataPtr data);
 
-    void setEditDestination(CueEditDestination destination);
+    // Mainly used for CUE sheets, where reordering tracks isn't supported.
+    [[nodiscard]] bool trackNumberWritable() const;
+    void setTrackNumberWritable(bool writable);
+
     void setRatingRow(int row);
     void setStatCapabilities(int ratingSteps, bool loveWritable);
     void setLoveRow(int row);
+
+    [[nodiscard]] bool hasOverrides() const;
+    void restoreOriginalValues(const QModelIndexList& rows);
 
     void capitaliseRows(const QModelIndexList& rows);
     void autoNumberTracks();
@@ -58,6 +63,7 @@ public:
 
     bool haveChanges();
     bool haveOnlyStatChanges();
+    [[nodiscard]] bool hasMetadataChanges(const Track& track) const;
     void applyChanges();
 
     [[nodiscard]] Qt::ItemFlags flags(const QModelIndex& index) const override;

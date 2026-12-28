@@ -24,18 +24,19 @@
 #include <QApplication>
 #include <QPalette>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
 namespace Fooyin::Filters {
 LibraryFilterModel::LibraryFilterModel(QObject* parent)
-    : ExtendableTableModel{parent}
+    : ReorderableTableModel{parent}
 { }
 
 void LibraryFilterModel::setPresets(std::vector<LibraryFilter> presets)
 {
     beginResetModel();
-    m_presets    = std::move(presets);
-    m_pendingRow = {};
+    m_presets = std::move(presets);
     endResetModel();
 }
 
@@ -46,18 +47,40 @@ const std::vector<LibraryFilter>& LibraryFilterModel::presets() const
 
 QString LibraryFilterModel::validationError() const
 {
+    return firstError().message;
+}
+
+ExtendableTableModel::ValidationError LibraryFilterModel::firstError() const
+{
     ScriptParser parser;
-    for(const LibraryFilter& preset : m_presets) {
+    for(int row{0}; row < rowCount({}); ++row) {
+        const auto& preset = m_presets.at(row);
+        if(isEmptyDraft(preset)) {
+            continue;
+        }
+
         if(preset.name.trimmed().isEmpty()) {
-            return tr("Every library filter needs a name.");
+            return {.index   = index(row, 1),
+                    .message = tr("Enter a name for the library filter in row %1.").arg(row + 1)};
         }
 
         const QString expression = preset.expression.trimmed();
-        if(expression.isEmpty() || !ScriptParser::canEvaluateAsQuery(parser.parseQuery(expression))) {
-            return tr("The expression for library filter ‘%1’ is invalid.").arg(preset.name);
+        if(expression.isEmpty()) {
+            return {.index   = index(row, 2),
+                    .message = tr("Enter an expression for library filter ‘%1’.").arg(preset.name)};
+        }
+        if(!ScriptParser::canEvaluateAsQuery(parser.parseQuery(expression))) {
+            return {.index   = index(row, 2),
+                    .message = tr("The expression for library filter ‘%1’ is invalid.").arg(preset.name)};
         }
     }
     return {};
+}
+
+bool LibraryFilterModel::isEmptyDraft(const LibraryFilter& preset)
+{
+    return preset.id < 0 && preset.isEnabled && preset.name.trimmed().isEmpty()
+        && preset.expression.trimmed().isEmpty();
 }
 
 int LibraryFilterModel::rowCount(const QModelIndex& parent) const
@@ -171,7 +194,7 @@ bool LibraryFilterModel::setData(const QModelIndex& index, const QVariant& value
         case 1: {
             const QString text = value.toString();
             if(preset.name == text) {
-                if(m_pendingRow == index.row()) {
+                if(m_pendingRow.row() == index.row()) {
                     Q_EMIT pendingRowCancelled();
                 }
                 return false;
@@ -191,8 +214,8 @@ bool LibraryFilterModel::setData(const QModelIndex& index, const QVariant& value
             return false;
     }
 
-    if(m_pendingRow == index.row()) {
-        m_pendingRow.reset();
+    if(m_pendingRow.row() == index.row()) {
+        m_pendingRow = QModelIndex{};
     }
 
     Q_EMIT dataChanged(index, index, {Qt::DisplayRole, Qt::EditRole});
@@ -201,7 +224,7 @@ bool LibraryFilterModel::setData(const QModelIndex& index, const QVariant& value
 
 Qt::ItemFlags LibraryFilterModel::flags(const QModelIndex& index) const
 {
-    Qt::ItemFlags defaultFlags = ExtendableTableModel::flags(index);
+    Qt::ItemFlags defaultFlags = ReorderableTableModel::flags(index);
     if(!index.isValid()) {
         return defaultFlags;
     }
@@ -221,51 +244,21 @@ void LibraryFilterModel::addPendingRow()
     const int row = rowCount({});
     beginInsertRows({}, row, row);
 
-    LibraryFilter preset;
-    preset.index = row;
-    m_presets.push_back(std::move(preset));
-    m_pendingRow = row;
-
+    m_presets.emplace_back();
     endInsertRows();
+    m_pendingRow = index(row, 1);
 }
 
 void LibraryFilterModel::removePendingRow()
 {
-    if(m_pendingRow) {
-        removeRow(*m_pendingRow);
+    if(m_pendingRow.isValid() && isEmptyDraft(m_presets.at(m_pendingRow.row()))) {
+        removeRow(m_pendingRow.row());
     }
 }
 
-void LibraryFilterModel::moveRowsUp(const QModelIndexList& indexes)
+void LibraryFilterModel::rotateRows(int first, int middle, int last)
 {
-    if(indexes.empty()) {
-        return;
-    }
-
-    const int row = indexes.front().row();
-    if(row <= 0 || row >= rowCount({})) {
-        return;
-    }
-
-    beginMoveRows({}, row, row, {}, row - 1);
-    std::swap(m_presets.at(row), m_presets.at(row - 1));
-    endMoveRows();
-}
-
-void LibraryFilterModel::moveRowsDown(const QModelIndexList& indexes)
-{
-    if(indexes.empty()) {
-        return;
-    }
-
-    const int row = indexes.back().row();
-    if(row < 0 || row >= rowCount({}) - 1) {
-        return;
-    }
-
-    beginMoveRows({}, row, row, {}, row + 2);
-    std::swap(m_presets.at(row), m_presets.at(row + 1));
-    endMoveRows();
+    std::rotate(m_presets.begin() + first, m_presets.begin() + middle, m_presets.begin() + last);
 }
 
 bool LibraryFilterModel::removeRows(int row, int count, const QModelIndex& parent)
@@ -277,13 +270,6 @@ bool LibraryFilterModel::removeRows(int row, int count, const QModelIndex& paren
     beginRemoveRows(parent, row, row + count - 1);
     m_presets.erase(m_presets.begin() + row, m_presets.begin() + row + count);
     endRemoveRows();
-
-    if(m_pendingRow && *m_pendingRow >= row && *m_pendingRow < row + count) {
-        m_pendingRow.reset();
-    }
-    else if(m_pendingRow && *m_pendingRow >= row + count) {
-        m_pendingRow = *m_pendingRow - count;
-    }
 
     return true;
 }

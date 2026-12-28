@@ -18,9 +18,12 @@
  */
 
 #include "librarywritecoordinator.h"
+
+#include "core/metadataoverrides.h"
 #include "trackdatabasemanager.h"
 
 #include <core/coresettings.h>
+#include <core/engine/audioloader.h>
 #include <core/engine/input/ratingtagpolicy.h>
 #include <core/library/librarysourceregistry.h>
 #include <utils/settings/settingsmanager.h>
@@ -49,7 +52,7 @@ constexpr std::array SourceStatFields{Fooyin::Track::Stat::Loved, Fooyin::Track:
                                       Fooyin::Track::Stat::Playcount};
 
 namespace {
-Fooyin::WriteRequest completedWriteRequest(QObject* context, int succeeded)
+Fooyin::WriteRequest completedWriteRequest(QObject* context, int succeeded, int failed = 0)
 {
     auto promise = std::make_shared<QPromise<Fooyin::WriteResult>>();
     promise->start();
@@ -59,8 +62,8 @@ Fooyin::WriteRequest completedWriteRequest(QObject* context, int succeeded)
 
     QMetaObject::invokeMethod(
         context,
-        [promise = std::move(promise), succeeded] {
-            promise->addResult(Fooyin::WriteResult{.succeeded = succeeded});
+        [promise = std::move(promise), succeeded, failed] {
+            promise->addResult(Fooyin::WriteResult{.succeeded = succeeded, .failed = failed});
             promise->finish();
         },
         Qt::QueuedConnection);
@@ -72,10 +75,11 @@ Fooyin::WriteRequest completedWriteRequest(QObject* context, int succeeded)
 namespace Fooyin {
 LibraryWriteCoordinator::LibraryWriteCoordinator(MusicLibrary* library, std::unique_ptr<TrackDatabaseManager> database,
                                                  std::shared_ptr<LibrarySourceRegistry> registry,
-                                                 SettingsManager* settings)
+                                                 std::shared_ptr<AudioLoader> loader, SettingsManager* settings)
     : m_library{library}
     , m_settings{settings}
     , m_sourceRegistry{std::move(registry)}
+    , m_audioLoader{std::move(loader)}
     , m_trackDatabaseManager{std::move(database)}
 {
     m_trackDatabaseManager->moveToThread(&m_databaseThread);
@@ -104,6 +108,12 @@ LibraryWriteCoordinator::LibraryWriteCoordinator(MusicLibrary* library, std::uni
     QObject::connect(m_trackDatabaseManager.get(), &TrackDatabaseManager::trackCoverWriteCompleted, this, finished);
     QObject::connect(m_trackDatabaseManager.get(), &TrackDatabaseManager::unavailableTracksRemoved, this, finished);
     QObject::connect(m_trackDatabaseManager.get(), &TrackDatabaseManager::tracksDeleted, this, finished);
+
+    const auto setDatabaseOnly = [this](const QVariant& value) {
+        m_audioLoader->setDatabaseOnlyMetadataEdits(value.toBool());
+    };
+    setDatabaseOnly(m_settings->value(MetadataOverrides::DatabaseOnlyKey));
+    m_settings->subscribe(MetadataOverrides::DatabaseOnlyKey, this, setDatabaseOnly);
 
     m_databaseThread.start();
     postDatabaseTask([this] { m_trackDatabaseManager->initialiseThread(); });
@@ -136,21 +146,40 @@ void LibraryWriteCoordinator::saveUpdatedTracks(const TrackList& tracks)
     });
 }
 
-WriteRequest LibraryWriteCoordinator::writeUpdatedTracks(const TrackList& tracks)
+WriteRequest LibraryWriteCoordinator::writeUpdatedTracks(std::vector<MetadataWrite> writes)
 {
     TrackList activeTracks;
-    TrackList inactiveTracks;
-    activeTracks.reserve(tracks.size());
-    inactiveTracks.reserve(tracks.size());
+    std::vector<MetadataWrite> inactiveTracks;
+    std::map<int, MetadataOverrides::LocalEdit> localEdits;
+    inactiveTracks.reserve(writes.size());
 
-    for(const Track& track : tracks) {
-        if(m_pending.isActiveSource(track)) {
-            m_pending.queueMetadata(track);
+    int rejected{0};
+    for(auto& edit : writes) {
+        const auto& track   = edit.track;
+        const auto previous = track.isInDatabase() ? m_library->trackForId(track.id()) : Track{};
+        auto destination    = edit.destination ? m_audioLoader->metadataEditDestination(track, *edit.destination)
+                                               : m_audioLoader->metadataEditDestination(track);
+        // Restoring the last override may have already removed its marker from the edited copy
+        if(destination != MetadataEditDestination::Unavailable && MetadataOverrides::hasOverrides(previous)) {
+            destination = MetadataEditDestination::Database;
+        }
+        if(destination == MetadataEditDestination::Unavailable
+           || (edit.destination && *edit.destination != MetadataEditDestination::Automatic
+               && *edit.destination != destination)) {
+            ++rejected;
+            continue;
+        }
+        edit.destination = destination;
+        if(destination == MetadataEditDestination::Database) {
+            localEdits.emplace(track.id(), MetadataOverrides::LocalEdit{
+                                               .previous = previous, .changedFields = std::move(edit.changedFields)});
+        }
+        else if(m_pending.isActiveSource(track)) {
             activeTracks.push_back(track);
+            m_pending.queueMetadata(std::move(edit));
+            continue;
         }
-        else {
-            inactiveTracks.push_back(track);
-        }
+        inactiveTracks.push_back(std::move(edit));
     }
 
     if(!activeTracks.empty()) {
@@ -160,14 +189,16 @@ WriteRequest LibraryWriteCoordinator::writeUpdatedTracks(const TrackList& tracks
     }
 
     if(inactiveTracks.empty()) {
-        return completedWriteRequest(this, static_cast<int>(activeTracks.size()));
+        return completedWriteRequest(this, static_cast<int>(activeTracks.size()), rejected);
     }
 
-    const auto operation = addWriteOperation(static_cast<int>(activeTracks.size()));
+    const auto operation = addWriteOperation(static_cast<int>(activeTracks.size()), rejected);
 
-    postDatabaseTask([this, inactiveTracks, operationId = operation.id, stopToken = operation.stopToken,
+    postDatabaseTask([this, inactiveTracks = std::move(inactiveTracks), localEdits = std::move(localEdits),
+                      operationId = operation.id, stopToken = operation.stopToken,
                       workerToken = m_trackDatabaseManager->prepareWork()] {
-        m_trackDatabaseManager->updateTracks(inactiveTracks, true, operationId, stopToken, workerToken);
+        m_trackDatabaseManager->updateTracks(inactiveTracks, true, operationId, stopToken, workerToken, {}, false,
+                                             localEdits);
     });
 
     return operation.request;
@@ -418,7 +449,7 @@ void LibraryWriteCoordinator::timerEvent(QTimerEvent* event)
     QObject::timerEvent(event);
 }
 
-LibraryWriteCoordinator::WriteOperationToken LibraryWriteCoordinator::addWriteOperation(int accepted)
+LibraryWriteCoordinator::WriteOperationToken LibraryWriteCoordinator::addWriteOperation(int accepted, int rejected)
 {
     const auto promise = std::make_shared<QPromise<WriteResult>>();
     promise->start();
@@ -427,7 +458,8 @@ LibraryWriteCoordinator::WriteOperationToken LibraryWriteCoordinator::addWriteOp
 
     const int id                       = m_nextWriteOperationId++;
     const auto [operationIt, inserted] = m_writeOperations.emplace(
-        id, WriteOperation{.stopSource = std::move(stopSource), .promise = promise, .accepted = accepted});
+        id, WriteOperation{
+                .stopSource = std::move(stopSource), .promise = promise, .accepted = accepted, .rejected = rejected});
 
     const auto& operation = operationIt->second;
 
@@ -448,6 +480,7 @@ void LibraryWriteCoordinator::finishWriteOperation(int operationId, int succeede
     }
 
     const int accepted = operationIt->second.accepted;
+    failed += operationIt->second.rejected;
     const auto promise = std::move(operationIt->second.promise);
     m_writeOperations.erase(operationIt);
 
@@ -665,21 +698,20 @@ void LibraryWriteCoordinator::flushPendingWritesForInactiveSources()
 {
     for(auto& write : m_pending.takeInactive(configuredFileTagStats())) {
         postDatabaseTask([this, write = std::move(write), workerToken = m_trackDatabaseManager->prepareWork()] {
-            if(write.metadata) {
-                m_trackDatabaseManager->updateTracks({write.track}, true, -1, {}, workerToken, write.fileTagStats,
-                                                     true);
+            if(write.edit.destination) {
+                m_trackDatabaseManager->updateTracks({write.edit}, true, -1, {}, workerToken, write.fileTagStats, true);
             }
             if(write.stats != Track::Stats{}) {
-                m_trackDatabaseManager->updateTrackStats({{.tracks              = {write.track},
+                m_trackDatabaseManager->updateTrackStats({{.tracks              = {write.edit.track},
                                                            .stats               = write.stats,
                                                            .writeToFiles        = true,
                                                            .fileTagStats        = write.fileTagStats,
-                                                           .statisticsCommitted = write.metadata}},
+                                                           .statisticsCommitted = write.edit.destination.has_value()}},
                                                          workerToken);
             }
             if(!write.covers.empty()) {
-                m_trackDatabaseManager->writeCovers(TrackCoverData{.tracks = {write.track}, .coverData = write.covers},
-                                                    workerToken);
+                m_trackDatabaseManager->writeCovers(
+                    TrackCoverData{.tracks = {write.edit.track}, .coverData = write.covers}, workerToken);
                 QMetaObject::invokeMethod(this, [this, key = write.sourceKey, revision = write.coverRevision] {
                     m_pending.coversWritten(key, revision);
                 });

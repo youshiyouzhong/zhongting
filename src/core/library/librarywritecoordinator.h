@@ -36,6 +36,7 @@
 
 namespace Fooyin {
 struct LibrarySourceItem;
+class AudioLoader;
 class LibrarySourceRegistry;
 class TrackDatabaseManager;
 class SettingsManager;
@@ -46,7 +47,8 @@ class LibraryWriteCoordinator : public QObject
 
 public:
     LibraryWriteCoordinator(MusicLibrary* library, std::unique_ptr<TrackDatabaseManager> database,
-                            std::shared_ptr<LibrarySourceRegistry> registry, SettingsManager* settings);
+                            std::shared_ptr<LibrarySourceRegistry> registry, std::shared_ptr<AudioLoader> loader,
+                            SettingsManager* settings);
     ~LibraryWriteCoordinator() override;
 
     [[nodiscard]] bool isIdle() const;
@@ -54,7 +56,7 @@ public:
     void getAllTracks();
     void saveUpdatedTracks(const TrackList& tracks);
 
-    WriteRequest writeUpdatedTracks(const TrackList& tracks);
+    WriteRequest writeUpdatedTracks(std::vector<MetadataWrite> writes);
     WriteRequest writeTrackCovers(const TrackCoverData& tracks);
 
     [[nodiscard]] PendingTrackCoverProvider* pendingTrackCoverProvider();
@@ -110,6 +112,7 @@ private:
         std::stop_source stopSource;
         std::shared_ptr<QPromise<WriteResult>> promise;
         int accepted{0};
+        int rejected{0};
     };
 
     struct WriteOperationToken
@@ -119,7 +122,7 @@ private:
         WriteRequest request;
     };
 
-    WriteOperationToken addWriteOperation(int accepted = 0);
+    WriteOperationToken addWriteOperation(int accepted = 0, int rejected = 0);
     void finishWriteOperation(int operationId, int succeeded, int failed, bool cancelled);
     void cancelWriteOperations();
 
@@ -133,6 +136,7 @@ private:
     MusicLibrary* m_library;
     SettingsManager* m_settings;
     const std::shared_ptr<LibrarySourceRegistry> m_sourceRegistry;
+    const std::shared_ptr<AudioLoader> m_audioLoader;
 
     QThread m_databaseThread;
     std::unique_ptr<TrackDatabaseManager> m_trackDatabaseManager;

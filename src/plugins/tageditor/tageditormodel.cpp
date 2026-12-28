@@ -25,16 +25,19 @@
 
 #include <core/constants.h>
 #include <core/library/libraryutils.h>
-#include <core/playlist/cuemetadata.h>
+#include <core/metadataoverrides.h>
 #include <core/scripting/scripttrackwriter.h>
 #include <gui/guisettings.h>
 #include <gui/guiutils.h>
+#include <gui/metadatadestinations.h>
 #include <utils/heartdelegate.h>
 #include <utils/helpers.h>
 #include <utils/settings/settingsmanager.h>
 #include <utils/stardelegate.h>
 #include <utils/starrating.h>
 #include <utils/stringutils.h>
+
+#include <set>
 
 using namespace Qt::StringLiterals;
 
@@ -161,7 +164,7 @@ public:
     SettingsManager* m_settings;
 
     TrackList m_tracks;
-    CueEditDestination m_destination{CueEditDestination::Automatic};
+    bool m_trackNumberWritable{true};
 
     QString m_defaultFieldtext{u"<input field name>"_s};
     std::vector<TagEditorField> m_fields;
@@ -172,6 +175,7 @@ public:
 
     TagEditorItem m_root;
     TagEditorTagMap m_tags;
+    std::unordered_map<QString, OverrideInfo> m_overrides;
 };
 
 bool TagEditorModelPrivate::hasTagConflict(TagEditorItem* item, const QString& title) const
@@ -198,6 +202,7 @@ void TagEditorModelPrivate::reset()
 {
     m_root = {};
     m_tags.clear();
+    m_overrides.clear();
 }
 
 bool TagEditorModelPrivate::updateTrackMetadata(const TagEditorField& field, const QVariant& value, bool split)
@@ -232,8 +237,7 @@ bool TagEditorModelPrivate::updateTrackMetadata(const TagEditorField& field, con
     }
 
     for(int i{0}; Track& track : m_tracks) {
-        if(track.hasCue() && checkTag(Constants::MetaData::TrackNumber)
-           && CueMetadataIO::editDestination(track) == CueEditDestination::CueSheet) {
+        if(!m_trackNumberWritable && checkTag(Constants::MetaData::TrackNumber)) {
             ++i;
             continue;
         }
@@ -276,12 +280,14 @@ TrackList TagEditorModel::tracks() const
     return p->m_tracks;
 }
 
-void TagEditorModel::setEditDestination(CueEditDestination destination)
+bool TagEditorModel::trackNumberWritable() const
 {
-    p->m_destination = destination;
-    for(auto& track : p->m_tracks) {
-        CueMetadataIO::setEditDestination(track, destination);
-    }
+    return p->m_trackNumberWritable;
+}
+
+void TagEditorModel::setTrackNumberWritable(bool writable)
+{
+    p->m_trackNumberWritable = writable;
     if(rowCount({}) > 0) {
         Q_EMIT dataChanged(index(0, 0, {}), index(rowCount({}) - 1, 1, {}));
     }
@@ -299,12 +305,10 @@ void TagEditorModel::populate(TagEditorDataPtr data)
         return;
     }
 
-    p->m_tracks = std::move(data->tracks);
-    for(auto& track : p->m_tracks) {
-        CueMetadataIO::setEditDestination(track, p->m_destination);
-    }
-    p->m_fields = std::move(data->fields);
-    p->m_tags   = std::move(data->tags);
+    p->m_tracks    = std::move(data->tracks);
+    p->m_fields    = std::move(data->fields);
+    p->m_tags      = std::move(data->tags);
+    p->m_overrides = std::move(data->overrides);
 
     for(const auto& key : data->tagOrder) {
         if(const auto it = p->m_tags.find(key); it != p->m_tags.end()) {
@@ -336,6 +340,29 @@ void TagEditorModel::setStatCapabilities(int ratingSteps, bool loveWritable)
 void TagEditorModel::updateTracks(const TrackList& tracks)
 {
     Utils::updateCommonTracks(p->m_tracks, tracks, Utils::CommonOperation::Update);
+}
+
+bool TagEditorModel::hasOverrides() const
+{
+    return !p->m_overrides.empty();
+}
+
+void TagEditorModel::restoreOriginalValues(const QModelIndexList& rows)
+{
+    for(auto& [key, node] : p->m_tags) {
+        if(!p->m_overrides.contains(key) || (!rows.empty() && !rows.contains(index(node.row(), 0, {})))) {
+            continue;
+        }
+
+        TagEditorItem preview{node.field(), nullptr};
+        for(const auto& track : p->m_tracks) {
+            const auto originals = MetadataOverrides::originalValues(track);
+            const auto it        = originals.find(key);
+            preview.addTrackValue(it == originals.end() ? track.metaValues(key) : it->second);
+        }
+        node.stageRestore(preview);
+    }
+    invalidateData();
 }
 
 void TagEditorModel::capitaliseRows(const QModelIndexList& rows)
@@ -520,6 +547,19 @@ bool TagEditorModel::haveOnlyStatChanges()
     return changedStats;
 }
 
+bool TagEditorModel::hasMetadataChanges(const Track& track) const
+{
+    for(const auto& [key, item] : p->m_tags) {
+        if(item.status() == TagEditorItem::None || statForField(item.field().scriptField) != Track::Stat::None) {
+            continue;
+        }
+        if(!item.restoring() || MetadataOverrides::originalValues(track).contains(key)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 Track::Stats TagEditorModel::changedStats() const
 {
     Track::Stats stats{Track::Stat::None};
@@ -543,6 +583,15 @@ void TagEditorModel::applyChanges()
         }
         field.multivalue = shouldTreatAsMultiValue(field);
         field.isDefault  = !Track::isExtraTag(field.scriptField);
+
+        if(node.restoring()) {
+            for(auto& track : p->m_tracks) {
+                MetadataOverrides::restore(track, index);
+            }
+            p->m_overrides.erase(index);
+            node.applyChanges(field);
+            continue;
+        }
 
         switch(status) {
             case TagEditorItem::Added: {
@@ -631,9 +680,7 @@ Qt::ItemFlags TagEditorModel::flags(const QModelIndex& index) const
 
     const QString field = index.data(TagEditorItem::ScriptField).toString();
     if(field.compare(QLatin1StringView{Constants::MetaData::TrackNumber}, Qt::CaseInsensitive) == 0
-       && std::ranges::any_of(p->m_tracks, [](const Track& track) {
-              return track.hasCue() && CueMetadataIO::editDestination(track) == CueEditDestination::CueSheet;
-          })) {
+       && !p->m_trackNumberWritable) {
         return flags & ~Qt::ItemIsEditable;
     }
     if((index.column() != 0 || !index.data(TagEditorItem::IsDefault).toBool())) {
@@ -649,7 +696,31 @@ QVariant TagEditorModel::data(const QModelIndex& index, int role) const
         return {};
     }
 
-    auto* item = static_cast<TagEditorItem*>(index.internalPointer());
+    const auto* item = static_cast<TagEditorItem*>(index.internalPointer());
+
+    if(role == TagEditorItem::Multiline) {
+        return item->field().multiline;
+    }
+
+    if(role == TagEditorItem::RestoreOriginal
+       || (index.column() == 1 && (role == Qt::DecorationRole || role == Qt::ToolTipRole))) {
+        const auto it = p->m_overrides.find(item->field().scriptField.toUpper());
+        if(it != p->m_overrides.end() && !item->restoring()) {
+            if(role == TagEditorItem::RestoreOriginal) {
+                return Gui::MetadataDestinations::restoreToolTip(it->second.count, static_cast<int>(p->m_tracks.size()),
+                                                                 it->second.original);
+            }
+            if(role == Qt::DecorationRole) {
+                return Gui::MetadataDestinations::databaseIcon();
+            }
+            if(p->m_tracks.size() > 1) {
+                return tr("Overridden locally on %Ln track(s)", nullptr, it->second.count);
+            }
+            return it->second.original.empty()
+                     ? tr("This tag exists in fooyin only.")
+                     : tr("Local metadata override\nOriginal value: %1").arg(it->second.original.join(u"; "_s));
+        }
+    }
 
     if(role == Qt::FontRole) {
         return item->font();
@@ -737,6 +808,10 @@ bool TagEditorModel::setData(const QModelIndex& index, const QVariant& value, in
         return false;
     }
 
+    if(role == TagEditorItem::RestoreOriginal && data(index, role).isValid()) {
+        restoreOriginalValues({index.siblingAtColumn(0)});
+        return true;
+    }
     if(role != Qt::EditRole) {
         return false;
     }

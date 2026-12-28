@@ -23,97 +23,49 @@
 
 #include <utils/helpers.h>
 
-#include <QLoggingCategory>
-
-Q_LOGGING_CATEGORY(SELECTION_INFO_FIELDS, "fy.selectioninfo.fields")
-
 using namespace Qt::StringLiterals;
 
 namespace Fooyin {
-SelectionInfoFieldItem::SelectionInfoFieldItem()
-    : SelectionInfoFieldItem{{}, nullptr}
-{ }
-
-SelectionInfoFieldItem::SelectionInfoFieldItem(SelectionInfoField field, SelectionInfoFieldItem* parent)
-    : TreeStatusItem{parent}
-    , m_field{std::move(field)}
-{ }
-
 SelectionInfoFieldsModel::SelectionInfoFieldsModel(SelectionInfoFieldRegistry* registry, QObject* parent)
-    : ExtendableTableModel{parent}
+    : RegistryTableModel{parent}
     , m_registry{registry}
 { }
 
 void SelectionInfoFieldsModel::populate()
 {
-    beginResetModel();
-    m_root = {};
-    m_nodes.clear();
+    setItems(m_registry->items());
+}
 
-    for(const auto& field : m_registry->items()) {
-        if(field.name.isEmpty()) {
+ExtendableTableModel::ValidationError SelectionInfoFieldsModel::firstError() const
+{
+    for(int i{0}; i < rowCount({}); ++i) {
+        const auto& node = m_rows[i];
+        if(node.status() == Row::Removed || node.status() == Row::None || isEmptyDraft(node)) {
             continue;
         }
-        auto* child = m_nodes.emplace_back(std::make_unique<SelectionInfoFieldItem>(field, &m_root)).get();
-        m_root.insertChild(field.index, child);
-    }
 
-    endResetModel();
+        const auto& field = node.value;
+        if(field.name.trimmed().isEmpty()) {
+            return {.index = index(i, 2, {}), .message = tr("Enter a name for the field in row %1.").arg(i + 1)};
+        }
+        if(field.scriptField.trimmed().isEmpty()) {
+            return {.index = index(i, 3, {}), .message = tr("Enter a field for ‘%1’.").arg(field.name)};
+        }
+        if(std::ranges::any_of(m_rows, [&](const auto& other) {
+               return &other != &node && other.status() != Row::Removed
+                   && other.value.scriptField.compare(field.scriptField, Qt::CaseInsensitive) == 0;
+           })) {
+            return {.index   = index(i, 3, {}),
+                    .message = tr("The field ‘%1’ is already in use.").arg(field.scriptField)};
+        }
+    }
+    return {};
 }
 
 void SelectionInfoFieldsModel::processQueue()
 {
-    std::vector<int> idsToRemove;
-
-    for(auto& node : m_nodes) {
-        const auto status        = node->status();
-        SelectionInfoField field = node->m_field;
-
-        switch(status) {
-            case SelectionInfoFieldItem::Added: {
-                if(field.name.isEmpty() || field.scriptField.isEmpty() || hasField(field.scriptField, field.id)) {
-                    break;
-                }
-                const auto addedField = m_registry->addItem(field);
-                if(addedField.isValid()) {
-                    node->m_field = addedField;
-                    node->setStatus(SelectionInfoFieldItem::None);
-                }
-                else {
-                    qCWarning(SELECTION_INFO_FIELDS) << "Field could not be added:" << field.name;
-                }
-                break;
-            }
-            case SelectionInfoFieldItem::Removed:
-                if(m_registry->removeById(field.id)) {
-                    beginRemoveRows({}, node->row(), node->row());
-                    m_root.removeChild(node->row());
-                    endRemoveRows();
-                    idsToRemove.push_back(field.id);
-                }
-                break;
-            case SelectionInfoFieldItem::Changed: {
-                if(field.name.isEmpty() || field.scriptField.isEmpty() || hasField(field.scriptField, field.id)) {
-                    break;
-                }
-                if(m_registry->changeItem(field)) {
-                    if(const auto item = m_registry->itemById(field.id)) {
-                        node->m_field = *item;
-                        node->setStatus(SelectionInfoFieldItem::None);
-                    }
-                }
-                break;
-            }
-            case SelectionInfoFieldItem::None:
-                break;
-        }
-    }
-
-    for(const int id : idsToRemove) {
-        std::erase_if(m_nodes, [id](const auto& node) { return node->m_field.id == id; });
-    }
-
-    invalidateData();
+    m_registry->applyItems(pendingItems());
+    populate();
 }
 
 Qt::ItemFlags SelectionInfoFieldsModel::flags(const QModelIndex& index) const
@@ -122,7 +74,7 @@ Qt::ItemFlags SelectionInfoFieldsModel::flags(const QModelIndex& index) const
         return Qt::NoItemFlags;
     }
 
-    auto flags = ExtendableTableModel::flags(index);
+    auto flags = RegistryTableModel::flags(index);
     flags |= Qt::ItemIsEditable;
     if(index.column() == 1) {
         flags |= Qt::ItemIsUserCheckable;
@@ -159,15 +111,15 @@ QVariant SelectionInfoFieldsModel::data(const QModelIndex& index, int role) cons
         return {};
     }
 
-    const auto* item  = static_cast<SelectionInfoFieldItem*>(index.internalPointer());
+    const auto& item  = m_rows[index.row()];
     const int column  = index.column();
-    const auto& field = item->m_field;
+    const auto& field = item.value;
 
     if(role == Qt::TextAlignmentRole) {
         return column < 2 ? QVariant{Qt::AlignCenter} : QVariant{Qt::AlignVCenter | Qt::AlignLeft};
     }
     if(role == Qt::FontRole) {
-        return item->font();
+        return item.font();
     }
     if(role == Qt::UserRole) {
         return QVariant::fromValue(field);
@@ -178,11 +130,12 @@ QVariant SelectionInfoFieldsModel::data(const QModelIndex& index, int role) cons
     if(role == Qt::DisplayRole || role == Qt::EditRole) {
         switch(column) {
             case 0:
-                return field.index;
+                return index.row();
             case 2:
-                return field.name.isEmpty() ? u"<enter name here>"_s : field.name;
+                return role == Qt::DisplayRole && field.name.isEmpty() ? u"<enter name here>"_s : field.name;
             case 3:
-                return field.scriptField.isEmpty() ? u"<enter field here>"_s : field.scriptField;
+                return role == Qt::DisplayRole && field.scriptField.isEmpty() ? u"<enter field here>"_s
+                                                                              : field.scriptField;
             default:
                 break;
         }
@@ -192,20 +145,20 @@ QVariant SelectionInfoFieldsModel::data(const QModelIndex& index, int role) cons
 
 bool SelectionInfoFieldsModel::setData(const QModelIndex& index, const QVariant& value, int role)
 {
-    if(role != Qt::EditRole && role != Qt::CheckStateRole) {
+    if(!checkIndex(index, CheckIndexOption::IndexIsValid) || (role != Qt::EditRole && role != Qt::CheckStateRole)) {
         return false;
     }
 
-    auto* item = static_cast<SelectionInfoFieldItem*>(index.internalPointer());
-    SelectionInfoField field{item->m_field};
+    auto& item = m_rows[index.row()];
+    SelectionInfoField field{item.value};
 
     if(role == Qt::CheckStateRole && index.column() == 1) {
         field.isEnabled = value.value<Qt::CheckState>() == Qt::Checked;
     }
     else if(index.column() == 2) {
         const QString name = value.toString().trimmed();
-        if(name.isEmpty() || name == u"<enter name here>"_s || field.name == name) {
-            if(item->status() == SelectionInfoFieldItem::Added) {
+        if(name == u"<enter name here>"_s || field.name == name) {
+            if(isEmptyDraft(item)) {
                 Q_EMIT pendingRowCancelled();
             }
             return false;
@@ -215,20 +168,20 @@ bool SelectionInfoFieldsModel::setData(const QModelIndex& index, const QVariant&
     else if(index.column() == 3) {
         QString scriptField = value.toString().trimmed();
         scriptField.remove(u'%');
-        if(scriptField.isEmpty() || scriptField == u"<enter field here>"_s || field.scriptField == scriptField) {
+        if(scriptField == u"<enter field here>"_s || field.scriptField == scriptField) {
             return false;
         }
-        field.scriptField = scriptField;
+        field.scriptField = std::move(scriptField);
     }
     else {
         return false;
     }
 
-    if(item->status() == SelectionInfoFieldItem::None) {
-        item->setStatus(SelectionInfoFieldItem::Changed);
+    if(item.status() == Row::None) {
+        item.setStatus(Row::Changed);
     }
 
-    item->m_field = field;
+    item.value = std::move(field);
 
     Q_EMIT dataChanged(index.siblingAtColumn(0), index.siblingAtColumn(columnCount({}) - 1),
                        {Qt::FontRole, Qt::DisplayRole, Qt::CheckStateRole});
@@ -236,134 +189,14 @@ bool SelectionInfoFieldsModel::setData(const QModelIndex& index, const QVariant&
     return true;
 }
 
-QModelIndex SelectionInfoFieldsModel::index(int row, int column, const QModelIndex& parent) const
-{
-    if(!hasIndex(row, column, parent)) {
-        return {};
-    }
-    return createIndex(row, column, m_root.child(row));
-}
-
-int SelectionInfoFieldsModel::rowCount(const QModelIndex& /*parent*/) const
-{
-    return m_root.childCount();
-}
-
 int SelectionInfoFieldsModel::columnCount(const QModelIndex& /*parent*/) const
 {
     return 4;
 }
 
-bool SelectionInfoFieldsModel::removeRows(int row, int count, const QModelIndex& /*parent*/)
+bool SelectionInfoFieldsModel::isEmptyDraft(const Row& row) const
 {
-    for(int i{row}; i < row + count; ++i) {
-        auto* item = m_root.child(i);
-        if(!item) {
-            return false;
-        }
-        if(item->status() == SelectionInfoFieldItem::Added) {
-            beginRemoveRows({}, i, i);
-            m_root.removeChild(i);
-            m_nodes.erase(m_nodes.begin() + i);
-            endRemoveRows();
-        }
-        else {
-            item->setStatus(SelectionInfoFieldItem::Removed);
-        }
-    }
-    invalidateData();
-    return true;
-}
-
-void SelectionInfoFieldsModel::addPendingRow()
-{
-    SelectionInfoField field;
-    field.index = static_cast<int>(m_nodes.size());
-
-    auto* item = m_nodes.emplace_back(std::make_unique<SelectionInfoFieldItem>(field, &m_root)).get();
-    item->setStatus(SelectionInfoFieldItem::Added);
-
-    const int row = m_root.childCount();
-    beginInsertRows({}, row, row);
-    m_root.appendChild(item);
-    endInsertRows();
-}
-
-void SelectionInfoFieldsModel::removePendingRow()
-{
-    const int row = rowCount({}) - 1;
-    beginRemoveRows({}, row, row);
-    m_root.removeChild(row);
-    m_nodes.pop_back();
-    endRemoveRows();
-}
-
-void SelectionInfoFieldsModel::moveRowsUp(const QModelIndexList& indexes)
-{
-    const int destination = indexes.front().row() - 1;
-    if(destination < 0) {
-        return;
-    }
-
-    const int first = indexes.front().row();
-    const int last  = indexes.back().row();
-    beginMoveRows({}, first, last, {}, destination);
-
-    int current = destination;
-    for(const auto& index : indexes) {
-        auto* item = static_cast<SelectionInfoFieldItem*>(index.internalPointer());
-        item->resetRow();
-        const int oldRow = item->row();
-        m_root.moveChild(oldRow, current);
-        Utils::move(m_nodes, oldRow, current);
-        ++current;
-    }
-
-    m_root.resetChildren();
-    adjustIndices();
-    endMoveRows();
-}
-
-void SelectionInfoFieldsModel::moveRowsDown(const QModelIndexList& indexes)
-{
-    const int destination = indexes.back().row() + 2;
-    if(destination > rowCount({})) {
-        return;
-    }
-
-    const int first = indexes.front().row();
-    const int last  = indexes.back().row();
-    beginMoveRows({}, first, last, {}, destination);
-
-    for(const auto& index : indexes) {
-        auto* item = static_cast<SelectionInfoFieldItem*>(index.internalPointer());
-        item->resetRow();
-        const int oldRow = item->row();
-        m_root.moveChild(oldRow, destination);
-        Utils::move(m_nodes, oldRow, destination - 1);
-    }
-
-    m_root.resetChildren();
-    adjustIndices();
-    endMoveRows();
-}
-
-bool SelectionInfoFieldsModel::hasField(const QString& field, int id) const
-{
-    return std::ranges::any_of(m_nodes, [&field, id](const auto& node) {
-        const auto modelField = node->m_field;
-        return modelField.id != id && modelField.scriptField.compare(field, Qt::CaseInsensitive) == 0;
-    });
-}
-
-void SelectionInfoFieldsModel::adjustIndices()
-{
-    for(int i{0}; const auto& item : m_nodes) {
-        auto field = item->m_field;
-        if(std::exchange(field.index, i++) != field.index) {
-            item->m_field = field;
-            item->setStatus(SelectionInfoFieldItem::Changed);
-        }
-    }
+    return row.status() == Row::Added && row.value.isEnabled && row.value.name.trimmed().isEmpty()
+        && row.value.scriptField.trimmed().isEmpty();
 }
 } // namespace Fooyin

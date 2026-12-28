@@ -22,12 +22,7 @@
 #include "playlist/playlistcolumn.h"
 #include "playlist/playlistcolumnregistry.h"
 
-#include <utils/treestatusitem.h>
-
 #include <QApplication>
-#include <QLoggingCategory>
-
-Q_LOGGING_CATEGORY(PL_COLMOD, "fy.playlistcolmodel")
 
 using namespace Qt::StringLiterals;
 
@@ -49,132 +44,39 @@ QString normaliseWriteField(QString field)
 } // namespace
 
 namespace Fooyin {
-ColumnItem::ColumnItem()
-    : ColumnItem{{}, nullptr}
-{ }
-
-ColumnItem::ColumnItem(PlaylistColumn column, ColumnItem* parent)
-    : TreeStatusItem{parent}
-    , m_column{std::move(column)}
-{ }
-
-const PlaylistColumn& ColumnItem::column() const
-{
-    return m_column;
-}
-
-void ColumnItem::changeColumn(const PlaylistColumn& column)
-{
-    m_column = column;
-}
-
 PlaylistColumnModel::PlaylistColumnModel(PlaylistColumnRegistry* columnsRegistry, QObject* parent)
-    : ExtendableTableModel{parent}
+    : RegistryTableModel{parent}
     , m_columnsRegistry{columnsRegistry}
 { }
 
 void PlaylistColumnModel::populate()
 {
-    beginResetModel();
-    m_root = {};
-    m_nodes.clear();
+    setItems(m_columnsRegistry->items());
+}
 
-    const auto& columns = m_columnsRegistry->items();
-
-    for(const auto& column : columns) {
-        if(column.name.isEmpty()) {
+ExtendableTableModel::ValidationError PlaylistColumnModel::firstError() const
+{
+    for(int i{0}; i < rowCount({}); ++i) {
+        const auto& node = m_rows[i];
+        if(node.status() == Row::Removed || node.status() == Row::None || isEmptyDraft(node)) {
             continue;
         }
-        ColumnItem* child = &m_nodes.emplace(column.index, ColumnItem{column, &m_root}).first->second;
-        m_root.insertChild(column.index, child);
-    }
 
-    endResetModel();
+        const auto& column = node.value;
+        if(column.name.trimmed().isEmpty()) {
+            return {.index = index(i, 2, {}), .message = tr("Enter a name for the column in row %1.").arg(i + 1)};
+        }
+        if(column.field.trimmed().isEmpty()) {
+            return {.index = index(i, 3, {}), .message = tr("Enter a display script for ‘%1’.").arg(column.name)};
+        }
+    }
+    return {};
 }
 
 void PlaylistColumnModel::processQueue()
 {
-    std::vector<int> columnsToRemove;
-
-    for(auto& [index, node] : m_nodes) {
-        const ColumnItem::ItemStatus status = node.status();
-        const PlaylistColumn column         = node.column();
-
-        switch(status) {
-            case ColumnItem::Added: {
-                if(column.field.isEmpty()) {
-                    break;
-                }
-
-                const PlaylistColumn addedColumn = m_columnsRegistry->addItem(column);
-                if(addedColumn.isValid()) {
-                    node.changeColumn(addedColumn);
-                    node.setStatus(ColumnItem::None);
-                }
-                else {
-                    qCWarning(PL_COLMOD) << "Column could not be added:" << column.name;
-                }
-                break;
-            }
-            case ColumnItem::Removed: {
-                if(m_columnsRegistry->removeById(column.id)) {
-                    beginRemoveRows({}, node.row(), node.row());
-                    m_root.removeChild(node.row());
-                    endRemoveRows();
-                    columnsToRemove.push_back(index);
-                }
-                else {
-                    qCWarning(PL_COLMOD) << "Column could not be removed:" << column.name;
-                }
-                break;
-            }
-            case ColumnItem::Changed: {
-                if(m_columnsRegistry->changeItem(column)) {
-                    if(const auto changedItem = m_columnsRegistry->itemById(column.id)) {
-                        node.changeColumn(changedItem.value());
-                        node.setStatus(ColumnItem::None);
-                    }
-                }
-                else {
-                    qCWarning(PL_COLMOD) << "Column could not be changed:" << column.name;
-                }
-                break;
-            }
-            case ColumnItem::None:
-                break;
-        }
-    }
-
-    for(const auto& index : columnsToRemove) {
-        m_nodes.erase(index);
-    }
-
-    invalidateData();
-}
-
-Qt::ItemFlags PlaylistColumnModel::flags(const QModelIndex& index) const
-{
-    if(!index.isValid()) {
-        return Qt::NoItemFlags;
-    }
-
-    Qt::ItemFlags flags = ExtendableTableModel::flags(index);
-
-    switch(index.column()) {
-        case 0:
-            flags |= Qt::ItemIsUserCheckable;
-            break;
-        case 2:
-        case 3:
-        case 4:
-        case 5:
-            flags |= Qt::ItemIsEditable;
-            break;
-        default:
-            break;
-    }
-
-    return flags;
+    m_columnsRegistry->applyItems(pendingItems());
+    populate();
 }
 
 QVariant PlaylistColumnModel::headerData(int section, Qt::Orientation orientation, int role) const
@@ -213,10 +115,10 @@ QVariant PlaylistColumnModel::data(const QModelIndex& index, int role) const
         return {};
     }
 
-    auto* item = static_cast<ColumnItem*>(index.internalPointer());
+    const auto& item = m_rows[index.row()];
 
     if(role == Qt::FontRole) {
-        return item->font();
+        return item.font();
     }
 
     if(role == Qt::TextAlignmentRole && index.column() == 0) {
@@ -224,10 +126,10 @@ QVariant PlaylistColumnModel::data(const QModelIndex& index, int role) const
     }
 
     if(role == Qt::UserRole) {
-        return QVariant::fromValue(item->column());
+        return QVariant::fromValue(item.value);
     }
 
-    const PlaylistColumn& columnData = item->column();
+    const PlaylistColumn& columnData = item.value;
     const int column                 = index.column();
     const QString& sortField         = columnData.sortField;
     const QString& writeField        = columnData.writeField;
@@ -244,7 +146,7 @@ QVariant PlaylistColumnModel::data(const QModelIndex& index, int role) const
     if(role == Qt::EditRole) {
         switch(column) {
             case 1:
-                return columnData.index;
+                return index.row();
             case 2:
                 return columnData.name;
             case 3:
@@ -261,7 +163,7 @@ QVariant PlaylistColumnModel::data(const QModelIndex& index, int role) const
     if(role == Qt::DisplayRole) {
         switch(column) {
             case 1: {
-                return columnData.index;
+                return index.row();
             }
             case 2: {
                 const QString& name = columnData.name;
@@ -291,8 +193,8 @@ bool PlaylistColumnModel::setData(const QModelIndex& index, const QVariant& valu
         return false;
     }
 
-    auto* item            = static_cast<ColumnItem*>(index.internalPointer());
-    PlaylistColumn column = item->column();
+    auto& item            = m_rows[index.row()];
+    PlaylistColumn column = item.value;
 
     if(index.column() == 0 && role == Qt::CheckStateRole) {
         const bool enabled = value.value<Qt::CheckState>() == Qt::Checked;
@@ -305,7 +207,7 @@ bool PlaylistColumnModel::setData(const QModelIndex& index, const QVariant& valu
         switch(index.column()) {
             case 2: {
                 if(value.toString() == u"<enter name here>"_s || column.name == value.toString()) {
-                    if(item->status() == ColumnItem::Added) {
+                    if(isEmptyDraft(item)) {
                         Q_EMIT pendingRowCancelled();
                     }
                     return false;
@@ -344,29 +246,14 @@ bool PlaylistColumnModel::setData(const QModelIndex& index, const QVariant& valu
         return false;
     }
 
-    if(item->status() == ColumnItem::None) {
-        item->setStatus(ColumnItem::Changed);
+    if(item.status() == Row::None) {
+        item.setStatus(Row::Changed);
     }
 
-    item->changeColumn(column);
+    item.value = std::move(column);
     Q_EMIT dataChanged(index, index, {Qt::FontRole, Qt::DisplayRole, Qt::CheckStateRole, Qt::UserRole});
 
     return true;
-}
-
-QModelIndex PlaylistColumnModel::index(int row, int column, const QModelIndex& parent) const
-{
-    if(!hasIndex(row, column, parent)) {
-        return {};
-    }
-
-    const ColumnItem* item = m_root.child(row);
-    return createIndex(row, column, item);
-}
-
-int PlaylistColumnModel::rowCount(const QModelIndex& /*parent*/) const
-{
-    return m_root.childCount();
 }
 
 int PlaylistColumnModel::columnCount(const QModelIndex& /*parent*/) const
@@ -374,56 +261,10 @@ int PlaylistColumnModel::columnCount(const QModelIndex& /*parent*/) const
     return 6;
 }
 
-bool PlaylistColumnModel::removeRows(int row, int count, const QModelIndex& /*parent*/)
+bool PlaylistColumnModel::isEmptyDraft(const Row& row) const
 {
-    for(int i{row}; i < row + count; ++i) {
-        const QModelIndex& index = this->index(i, 0, {});
-
-        if(!index.isValid()) {
-            return false;
-        }
-
-        auto* item = static_cast<ColumnItem*>(index.internalPointer());
-        if(item) {
-            if(item->status() == ColumnItem::Added) {
-                beginRemoveRows({}, i, i);
-                m_root.removeChild(i);
-                endRemoveRows();
-                m_nodes.erase(item->column().index);
-            }
-            else if(!item->column().isDefault) {
-                item->setStatus(ColumnItem::Removed);
-            }
-        }
-    }
-
-    invalidateData();
-
-    return true;
-}
-
-void PlaylistColumnModel::addPendingRow()
-{
-    const int index = static_cast<int>(m_nodes.size());
-
-    PlaylistColumn column;
-    column.index = index;
-
-    ColumnItem* item = &m_nodes.emplace(index, ColumnItem{column, &m_root}).first->second;
-
-    item->setStatus(ColumnItem::Added);
-
-    const int row = m_root.childCount();
-    beginInsertRows({}, row, row);
-    m_root.appendChild(item);
-    endInsertRows();
-}
-
-void PlaylistColumnModel::removePendingRow()
-{
-    const int row = rowCount({}) - 1;
-    beginRemoveRows({}, row, row);
-    m_root.removeChild(row);
-    endRemoveRows();
+    return row.status() == Row::Added && row.value.isEnabled && row.value.name.trimmed().isEmpty()
+        && row.value.field.trimmed().isEmpty() && row.value.sortField.trimmed().isEmpty()
+        && row.value.writeField.trimmed().isEmpty();
 }
 } // namespace Fooyin

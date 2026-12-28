@@ -21,6 +21,7 @@
 
 #include <gui/guiconstants.h>
 #include <gui/iconloader.h>
+#include <gui/widgets/elidedlabel.h>
 #include <utils/actions/widgetcontext.h>
 #include <utils/crypto.h>
 #include <utils/modelutils.h>
@@ -31,7 +32,11 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QStyle>
+#include <QTextDocument>
 #include <QToolButton>
+
+#include <algorithm>
 
 constexpr auto ButtonAreaHeight = 45;
 
@@ -72,6 +77,44 @@ public:
         }
     }
 
+    void setError(const QString& message)
+    {
+        if(message.isEmpty()) {
+            if(m_error) {
+                m_warning->hide();
+                m_error->hide();
+            }
+            return;
+        }
+
+        if(!m_error) {
+            m_warning = new QLabel(this);
+
+            const int size = style()->pixelMetric(QStyle::PM_SmallIconSize);
+            auto icon      = Gui::iconFromTheme(Constants::Icons::Warning, palette());
+            if(icon.isNull()) {
+                icon = style()->standardIcon(QStyle::SP_MessageBoxWarning);
+            }
+            m_warning->setPixmap(icon.pixmap({size, size}, devicePixelRatioF()));
+
+            m_error = new ElidedLabel(this);
+            m_error->setTextFormat(Qt::PlainText);
+            m_error->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+
+            m_trailingToolLayout->addWidget(m_warning);
+            m_trailingToolLayout->addWidget(m_error);
+        }
+
+        m_error->setText(message.simplified());
+
+        const QString tooltip = Qt::convertFromPlainText(message, Qt::WhiteSpaceNormal);
+        m_warning->setToolTip(tooltip);
+        m_error->setToolTip(tooltip);
+
+        m_warning->show();
+        m_error->show();
+    }
+
     [[nodiscard]] QSize minimumSizeHint() const override
     {
         return {0, std::max(ButtonAreaHeight, QWidget::sizeHint().height())};
@@ -93,6 +136,8 @@ private:
     QHBoxLayout* m_toolLayout;
     QHBoxLayout* m_customToolLayout;
     QHBoxLayout* m_trailingToolLayout;
+    QLabel* m_warning{nullptr};
+    ElidedLabel* m_error{nullptr};
 };
 } // namespace
 
@@ -121,7 +166,8 @@ public:
 
     ExtendableTableView* m_self;
 
-    ExtendableTableModel* m_model{nullptr};
+    QPointer<ExtendableTableModel> m_model;
+    std::function<ExtendableTableModel::ValidationError()> m_validator;
     int m_column{0};
     bool m_editOnAdd{true};
     ExtendableTableView::Tools m_tools;
@@ -260,7 +306,8 @@ void ExtendableTableViewPrivate::handleRemoveRow() const
 
     const QModelIndexList selected = m_self->selectionModel()->selectedIndexes();
 
-    std::set<int> rows;
+    // Removing a draft immediately shifts the rows below it
+    std::set<int, std::greater<>> rows;
     std::ranges::transform(selected, std::inserter(rows, rows.begin()),
                            [](const QModelIndex& index) { return index.row(); });
     std::ranges::for_each(rows, [this](const int row) { m_model->removeRow(row); });
@@ -281,10 +328,8 @@ void ExtendableTableViewPrivate::handleMoveUp() const
     for(const auto& index : uniqueRows) {
         rows.emplace_back(index);
     }
-    std::sort(rows.begin(), rows.end());
 
     const auto ranges = Utils::getIndexRanges(rows);
-
     for(const auto& range : ranges) {
         m_model->moveRowsUp(range);
     }
@@ -305,10 +350,8 @@ void ExtendableTableViewPrivate::handleMoveDown() const
     for(const auto& index : uniqueRows) {
         rows.emplace_back(index);
     }
-    std::sort(rows.begin(), rows.end());
 
     const auto ranges = Utils::getIndexRanges(rows);
-
     for(const auto& range : ranges) {
         m_model->moveRowsDown(range);
     }
@@ -358,19 +401,34 @@ void ExtendableTableView::addCustomTool(QWidget* widget, Qt::Alignment alignment
 
 void ExtendableTableView::setExtendableModel(ExtendableTableModel* model)
 {
-    if(!model || std::exchange(p->m_model, model) == model) {
+    if(!model || p->m_model == model) {
         return;
     }
 
-    QObject::disconnect(model, &ExtendableTableModel::pendingRowCancelled, this, nullptr);
-
+    if(p->m_model) {
+        QObject::disconnect(p->m_model, nullptr, p->m_toolArea, nullptr);
+    }
+    p->m_model     = model;
+    p->m_validator = {};
+    p->m_toolArea->setError({});
     setModel(model);
 
+    const auto refresh = [this] {
+        refreshValidation();
+    };
+    QObject::connect(model, &QAbstractItemModel::dataChanged, p->m_toolArea, refresh);
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, p->m_toolArea, refresh);
+    QObject::connect(model, &QAbstractItemModel::rowsRemoved, p->m_toolArea, refresh);
+    QObject::connect(model, &QAbstractItemModel::rowsMoved, p->m_toolArea, refresh);
+    QObject::connect(model, &QAbstractItemModel::modelReset, p->m_toolArea, refresh);
+
     QObject::connect(
-        model, &ExtendableTableModel::pendingRowCancelled, this,
-        [model] {
+        model, &ExtendableTableModel::pendingRowCancelled, p->m_toolArea,
+        [this, model] {
             // We can't remove the row in setData, so we use a queued signal to remove it once setData returns
-            model->removePendingRow();
+            if(p->m_model == model) {
+                model->removePendingRow();
+            }
         },
         Qt::QueuedConnection);
 }
@@ -383,6 +441,34 @@ void ExtendableTableView::setExtendableColumn(int column)
 void ExtendableTableView::setEditOnAdd(bool enabled)
 {
     p->m_editOnAdd = enabled;
+}
+
+ExtendableTableModel::ValidationError
+ExtendableTableView::validate(std::function<ExtendableTableModel::ValidationError()> validator)
+{
+    p->m_validator = std::move(validator);
+
+    const auto error = refreshValidation();
+    if(error.index.isValid() && !isColumnHidden(error.index.column())) {
+        setCurrentIndex(error.index);
+        scrollTo(error.index, EnsureVisible);
+        setFocus();
+    }
+    return error;
+}
+
+ExtendableTableModel::ValidationError ExtendableTableView::refreshValidation()
+{
+    if(!p->m_validator || !p->m_model) {
+        return {};
+    }
+
+    const auto error = p->m_validator();
+    p->m_toolArea->setError(error.message);
+    if(!error.index.isValid()) {
+        p->m_validator = {};
+    }
+    return error;
 }
 
 QToolButton* ExtendableTableView::addRowButton() const

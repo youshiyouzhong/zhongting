@@ -19,7 +19,7 @@
 
 #include "libraryfilterpage.h"
 
-#include "../../filters/filterconstants.h"
+#include "filters/filterconstants.h"
 #include "libraryfiltermodel.h"
 
 #include <core/library/libraryfilterregistry.h>
@@ -32,9 +32,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include <unordered_set>
-
 namespace Fooyin::Filters {
+namespace {
 class LibraryFilterPageWidget : public SettingsPageWidget
 {
     Q_OBJECT
@@ -52,18 +51,20 @@ private:
     void updateButtonState();
 
     LibraryFilterRegistry* m_registry;
-    ExtendableTableView* m_filterList;
     LibraryFilterModel* m_model;
+    RegistryTableView* m_filterList;
     QToolButton* m_openEditor;
 };
+} // namespace
 
 LibraryFilterPageWidget::LibraryFilterPageWidget(LibraryFilterRegistry* registry)
     : m_registry{registry}
-    , m_filterList{new ExtendableTableView(ExtendableTableView::Move, this)}
     , m_model{new LibraryFilterModel(this)}
+    , m_filterList{new RegistryTableView(m_model, this)}
     , m_openEditor{new QToolButton(this)}
 {
-    m_filterList->setExtendableModel(m_model);
+    setProperty(InlineValidationProperty, true);
+
     m_filterList->setExtendableColumn(1);
     m_filterList->setItemDelegateForColumn(0, new CheckBoxDelegate(this));
     m_filterList->setItemDelegateForColumn(2, new MultiLineEditDelegate(this));
@@ -89,7 +90,7 @@ LibraryFilterPageWidget::LibraryFilterPageWidget(LibraryFilterRegistry* registry
             return;
         }
 
-        const QModelIndex index = selection.front();
+        const QPersistentModelIndex index = selection.front();
         ScriptEditor::openEditor(
             index.data(Qt::EditRole).toString(),
             [this, index](const QString& script) { m_model->setData(index, script, Qt::EditRole); }, {}, this);
@@ -106,35 +107,13 @@ void LibraryFilterPageWidget::apply()
 {
     auto presets = m_model->presets();
 
-    std::unordered_set<int> retainedIds;
-    retainedIds.reserve(presets.size());
-    for(const LibraryFilter& preset : presets) {
-        if(preset.id >= 0) {
-            retainedIds.insert(preset.id);
-        }
-    }
-
-    const auto filters = m_registry->items();
-    for(const LibraryFilter& filter : filters) {
-        if(!retainedIds.contains(filter.id)) {
-            m_registry->removeById(filter.id);
-        }
-    }
-
-    for(LibraryFilter& filter : presets) {
+    std::erase_if(presets, LibraryFilterModel::isEmptyDraft);
+    for(auto& filter : presets) {
         filter.name       = filter.name.trimmed();
         filter.expression = filter.expression.trimmed();
-        if(filter.id < 0) {
-            filter = m_registry->addItem(filter);
-        }
     }
 
-    for(int index{0}; std::cmp_less(index, presets.size()); ++index) {
-        LibraryFilter& preset = presets.at(index);
-        preset.index          = index;
-        m_registry->changeItem(preset);
-    }
-
+    m_registry->applyItems(std::move(presets));
     m_model->setPresets(m_registry->items());
     updateButtonState();
 }
@@ -147,7 +126,7 @@ void LibraryFilterPageWidget::reset()
 
 QString LibraryFilterPageWidget::validationError() const
 {
-    return m_model->validationError();
+    return m_filterList->validate([this] { return m_model->firstError(); }).message;
 }
 
 void LibraryFilterPageWidget::updateButtonState()
@@ -156,13 +135,6 @@ void LibraryFilterPageWidget::updateButtonState()
     const bool hasSelection         = !selection.empty();
     m_filterList->removeRowAction()->setEnabled(hasSelection);
     m_openEditor->setEnabled(selection.size() == 1 && selection.front().column() == 2);
-
-    if(!m_filterList->moveUpAction() || !m_filterList->moveDownAction()) {
-        return;
-    }
-
-    m_filterList->moveUpAction()->setEnabled(hasSelection && selection.front().row() > 0);
-    m_filterList->moveDownAction()->setEnabled(hasSelection && selection.back().row() < m_model->rowCount({}) - 1);
 }
 
 LibraryFilterPage::LibraryFilterPage(LibraryFilterRegistry* registry, SettingsManager* settings, QObject* parent)

@@ -38,9 +38,10 @@ TagEditorPropertiesTab::TagEditorPropertiesTab(ActionManager* actionManager, Tag
                                                SettingsManager* settings, QWidget* parent)
     : PropertiesTabWidget{parent}
     , m_settings{settings}
+    , m_audioLoader{std::move(audioLoader)}
     , m_session{nullptr}
     , m_activeTrackIndex{-1}
-    , m_editor{new TagEditorEditor(actionManager, registry, std::move(audioLoader), library, settings, this)}
+    , m_editor{new TagEditorEditor(actionManager, registry, m_audioLoader, library, settings, this)}
 {
     setObjectName(u"TagEditorPropertiesTab"_s);
     setMinimumSize(300, 400);
@@ -149,8 +150,9 @@ void TagEditorPropertiesTab::autoFillValues()
         return;
     }
 
-    m_fillDialog = openFillDialog(tracks, m_settings, this,
-                                  [this](const FillValuesResult& result) { handleFillDialogAccepted(result); });
+    m_fillDialog = openFillDialog(
+        tracks, m_settings, m_audioLoader, this,
+        [this](const FillValuesResult& result) { handleFillDialogAccepted(result); }, m_editor->preferredDestination());
 }
 
 void TagEditorPropertiesTab::handleFillDialogAccepted(const FillValuesResult& result)
@@ -171,20 +173,27 @@ TrackList TagEditorPropertiesTab::commitCurrentScopeEdits()
         return {};
     }
 
-    const bool statOnly           = m_editor->hasOnlyStatChanges();
-    const auto stats              = m_editor->changedStats();
-    const TrackList changedTracks = m_editor->applyChanges();
+    const auto edits = m_editor->pendingEdits();
 
+    TrackList changedTracks;
+    for(const auto& track : m_editor->applyChanges()) {
+        const auto key = track.identityKey();
+        if(const auto it = edits.find(key); it != edits.end()) {
+            auto& edit = m_pending[key];
+            edit.track = track;
+            if(it->second.original) {
+                edit.destination = it->second.destination;
+                if(!edit.original) {
+                    edit.original = it->second.original;
+                }
+            }
+            edit.stats |= it->second.stats;
+            changedTracks.push_back(track);
+        }
+    }
     if(!m_session) {
         mergeTracks(m_tracks, changedTracks);
     }
-    for(const auto& track : changedTracks) {
-        auto& edit = m_pending[track.identityKey()];
-        edit.track = track;
-        edit.metadata |= !statOnly;
-        edit.stats |= stats;
-    }
-
     return changedTracks;
 }
 
@@ -195,10 +204,13 @@ void TagEditorPropertiesTab::stageTrackChanges(const TrackList& tracks)
     }
 
     mergeTracks(m_tracks, tracks);
-    for(const auto& track : tracks) {
-        auto& edit    = m_pending[track.identityKey()];
-        edit.track    = track;
-        edit.metadata = true;
+    for(auto& [key, filled] : m_editor->filledEdits(tracks)) {
+        auto& edit       = m_pending[key];
+        edit.track       = filled.track;
+        edit.destination = filled.destination;
+        if(!edit.original) {
+            edit.original = filled.original;
+        }
     }
     Q_EMIT tracksChanged(tracks);
 }

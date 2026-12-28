@@ -21,131 +21,42 @@
 
 #include "core/library/sortingregistry.h"
 
-#include <QLoggingCategory>
-
-Q_LOGGING_CATEGORY(SORT_MOD, "fy.sortingmodel")
-
 using namespace Qt::StringLiterals;
 
 namespace Fooyin {
-SortingItem::SortingItem()
-    : SortingItem{{}, nullptr}
-{ }
-
-SortingItem::SortingItem(SortScript sortScript, SortingItem* parent)
-    : TreeStatusItem{parent}
-    , m_sortScript{std::move(sortScript)}
-{ }
-
-SortScript SortingItem::sortScript() const
-{
-    return m_sortScript;
-}
-
-void SortingItem::changeSort(SortScript sortScript)
-{
-    m_sortScript = std::move(sortScript);
-}
-
 SortingModel::SortingModel(SortingRegistry* sortRegistry, QObject* parent)
-    : ExtendableTableModel{parent}
+    : RegistryTableModel{parent}
     , m_sortRegistry{sortRegistry}
 { }
 
 void SortingModel::populate()
 {
-    beginResetModel();
-    m_root = {};
-    m_nodes.clear();
+    setItems(m_sortRegistry->items());
+}
 
-    const auto& sortScripts = m_sortRegistry->items();
-
-    for(const auto& sortScript : sortScripts) {
-        if(!sortScript.isValid()) {
+ExtendableTableModel::ValidationError SortingModel::firstError() const
+{
+    for(int i{0}; i < rowCount({}); ++i) {
+        const auto& node = m_rows[i];
+        if(node.status() == Row::Removed || node.status() == Row::None || isEmptyDraft(node)) {
             continue;
         }
-        SortingItem* child = &m_nodes.emplace(sortScript.index, SortingItem{sortScript, &m_root}).first->second;
-        m_root.appendChild(child);
-    }
 
-    endResetModel();
+        const auto& sortScript = node.value;
+        if(sortScript.name.trimmed().isEmpty()) {
+            return {.index = index(i, 2, {}), .message = tr("Enter a name for the sort order in row %1.").arg(i + 1)};
+        }
+        if(sortScript.script.trimmed().isEmpty()) {
+            return {.index = index(i, 3, {}), .message = tr("Enter a sort script for ‘%1’.").arg(sortScript.name)};
+        }
+    }
+    return {};
 }
 
 void SortingModel::processQueue()
 {
-    std::vector<SortingItem> sortScriptsToRemove;
-
-    for(auto& [index, node] : m_nodes) {
-        const SortingItem::ItemStatus status = node.status();
-        const SortScript sortScript          = node.sortScript();
-
-        switch(status) {
-            case SortingItem::Added: {
-                if(sortScript.script.isEmpty()) {
-                    break;
-                }
-
-                const auto addedSort = m_sortRegistry->addItem(sortScript);
-                if(addedSort.isValid()) {
-                    node.changeSort(addedSort);
-                    node.setStatus(SortingItem::None);
-                }
-                else {
-                    qCWarning(SORT_MOD) << "Sorting could not be added:" << sortScript.name;
-                }
-                break;
-            }
-            case SortingItem::Removed: {
-                if(m_sortRegistry->removeById(sortScript.id)) {
-                    beginRemoveRows({}, node.row(), node.row());
-                    m_root.removeChild(node.row());
-                    endRemoveRows();
-                    sortScriptsToRemove.push_back(node);
-                }
-                else {
-                    qCWarning(SORT_MOD) << "Sorting could not be removed:" << sortScript.name;
-                }
-                break;
-            }
-            case SortingItem::Changed: {
-                if(m_sortRegistry->changeItem(sortScript)) {
-                    if(const auto changedItem = m_sortRegistry->itemById(sortScript.id)) {
-                        node.changeSort(changedItem.value());
-                        node.setStatus(SortingItem::None);
-                    }
-                }
-                else {
-                    qCWarning(SORT_MOD) << "Sorting could not be changed:" << sortScript.name;
-                }
-                break;
-            }
-            case SortingItem::None:
-                break;
-        }
-    }
-
-    for(const auto& item : sortScriptsToRemove) {
-        m_nodes.erase(item.sortScript().index);
-    }
-
-    invalidateData();
-}
-
-Qt::ItemFlags SortingModel::flags(const QModelIndex& index) const
-{
-    if(!index.isValid()) {
-        return Qt::NoItemFlags;
-    }
-
-    auto flags = ExtendableTableModel::flags(index);
-    if(index.column() == 0) {
-        flags |= Qt::ItemIsUserCheckable;
-    }
-    else if(index.column() >= 2) {
-        flags |= Qt::ItemIsEditable;
-    }
-
-    return flags;
+    m_sortRegistry->applyItems(pendingItems());
+    populate();
 }
 
 QVariant SortingModel::headerData(int section, Qt::Orientation orientation, int role) const
@@ -180,14 +91,14 @@ QVariant SortingModel::data(const QModelIndex& index, int role) const
         return {};
     }
 
-    auto* item = static_cast<SortingItem*>(index.internalPointer());
+    const auto& item = m_rows[index.row()];
 
     if(role == Qt::FontRole) {
-        return item->font();
+        return item.font();
     }
 
     if(role == Qt::UserRole) {
-        return QVariant::fromValue(item->sortScript());
+        return QVariant::fromValue(item.value);
     }
 
     if(index.column() == 0 && role == Qt::TextAlignmentRole) {
@@ -195,20 +106,20 @@ QVariant SortingModel::data(const QModelIndex& index, int role) const
     }
 
     if(index.column() == 0 && role == Qt::CheckStateRole) {
-        return item->sortScript().isEnabled ? Qt::Checked : Qt::Unchecked;
+        return item.value.isEnabled ? Qt::Checked : Qt::Unchecked;
     }
 
     if(role == Qt::DisplayRole || role == Qt::EditRole) {
         switch(index.column()) {
             case 1:
-                return item->sortScript().index;
+                return index.row();
             case 2: {
-                const QString& name = item->sortScript().name;
-                return !name.isEmpty() ? name : u"<enter name here>"_s;
+                const QString& name = item.value.name;
+                return role == Qt::EditRole || !name.isEmpty() ? name : u"<enter name here>"_s;
             }
             case 3: {
-                const QString& field = item->sortScript().script;
-                return !field.isEmpty() ? field : u"<enter sort script here>"_s;
+                const QString& field = item.value.script;
+                return role == Qt::EditRole || !field.isEmpty() ? field : u"<enter sort script here>"_s;
             }
             default:
                 break;
@@ -228,8 +139,8 @@ bool SortingModel::setData(const QModelIndex& index, const QVariant& value, int 
         return false;
     }
 
-    auto* item            = static_cast<SortingItem*>(index.internalPointer());
-    SortScript sortScript = item->sortScript();
+    auto& item            = m_rows[index.row()];
+    SortScript sortScript = item.value;
 
     if(index.column() == 0 && role == Qt::CheckStateRole) {
         const bool enabled = value.value<Qt::CheckState>() == Qt::Checked;
@@ -242,7 +153,7 @@ bool SortingModel::setData(const QModelIndex& index, const QVariant& value, int 
         switch(index.column()) {
             case 2: {
                 if(value.toString() == u"<enter name here>"_s || sortScript.name == value.toString()) {
-                    if(item->status() == SortingItem::Added) {
+                    if(isEmptyDraft(item)) {
                         Q_EMIT pendingRowCancelled();
                     }
                     return false;
@@ -265,31 +176,15 @@ bool SortingModel::setData(const QModelIndex& index, const QVariant& value, int 
         return false;
     }
 
-    if(item->status() == SortingItem::None) {
-        item->setStatus(SortingItem::Changed);
+    if(item.status() == Row::None) {
+        item.setStatus(Row::Changed);
     }
 
-    item->changeSort(sortScript);
+    item.value = std::move(sortScript);
     Q_EMIT dataChanged(index, index.siblingAtColumn(columnCount({}) - 1),
                        {Qt::DisplayRole, Qt::FontRole, Qt::CheckStateRole, Qt::UserRole});
 
     return true;
-}
-
-QModelIndex SortingModel::index(int row, int column, const QModelIndex& parent) const
-{
-    if(!hasIndex(row, column, parent)) {
-        return {};
-    }
-
-    SortingItem* item = m_root.child(row);
-
-    return createIndex(row, column, item);
-}
-
-int SortingModel::rowCount(const QModelIndex& /*parent*/) const
-{
-    return m_root.childCount();
 }
 
 int SortingModel::columnCount(const QModelIndex& /*parent*/) const
@@ -297,56 +192,9 @@ int SortingModel::columnCount(const QModelIndex& /*parent*/) const
     return 4;
 }
 
-bool SortingModel::removeRows(int row, int count, const QModelIndex& /*parent*/)
+bool SortingModel::isEmptyDraft(const Row& row) const
 {
-    for(int i{row}; i < row + count; ++i) {
-        const QModelIndex& index = this->index(i, 0, {});
-
-        if(!index.isValid()) {
-            return false;
-        }
-
-        auto* item = static_cast<SortingItem*>(index.internalPointer());
-        if(item) {
-            if(item->status() == SortingItem::Added) {
-                beginRemoveRows({}, i, i);
-                m_root.removeChild(i);
-                endRemoveRows();
-                m_nodes.erase(item->sortScript().index);
-            }
-            else if(!item->sortScript().isDefault) {
-                item->setStatus(SortingItem::Removed);
-            }
-        }
-    }
-
-    invalidateData();
-
-    return true;
-}
-
-void SortingModel::addPendingRow()
-{
-    const int index = static_cast<int>(m_nodes.size());
-
-    SortScript sortScript;
-    sortScript.index = index;
-
-    SortingItem* item = &m_nodes.emplace(index, SortingItem{sortScript, &m_root}).first->second;
-
-    item->setStatus(SortingItem::Added);
-
-    const int row = m_root.childCount();
-    beginInsertRows({}, row, row);
-    m_root.appendChild(item);
-    endInsertRows();
-}
-
-void SortingModel::removePendingRow()
-{
-    const int row = rowCount({}) - 1;
-    beginRemoveRows({}, row, row);
-    m_root.removeChild(row);
-    endRemoveRows();
+    return row.status() == Row::Added && row.value.isEnabled && row.value.name.trimmed().isEmpty()
+        && row.value.script.trimmed().isEmpty();
 }
 } // namespace Fooyin

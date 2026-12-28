@@ -17,62 +17,89 @@
  *
  */
 
-#include "searchactionsmodel.h"
+#include "scriptactionsmodel.h"
 
+#include "copy/copyactionregistry.h"
 #include "search/searchactionregistry.h"
 
 #include <algorithm>
 
 namespace Fooyin {
-SearchActionsModel::SearchActionsModel(SearchActionRegistry* registry, QObject* parent)
-    : ExtendableTableModel{parent}
+template <typename Registry>
+ScriptActionsModel<Registry>::ScriptActionsModel(Registry* registry, QObject* parent)
+    : ReorderableTableModel{parent}
     , m_registry{registry}
 { }
 
-void SearchActionsModel::populate()
+template <typename Registry>
+void ScriptActionsModel<Registry>::populate()
 {
     beginResetModel();
     m_items = m_registry->items();
     endResetModel();
 }
 
-void SearchActionsModel::apply()
+template <typename Registry>
+ExtendableTableModel::ValidationError ScriptActionsModel<Registry>::firstError() const
 {
-    const auto items = m_registry->items();
-    for(const auto& item : items) {
-        if(!item.isDefault && std::ranges::none_of(m_items, [&item](const auto& row) { return row.id == item.id; })) {
-            m_registry->removeById(item.id);
-        }
-    }
-
-    for(const auto& item : m_items) {
-        if(item.name.trimmed().isEmpty() || item.pattern.trimmed().isEmpty()) {
+    for(int row{0}; row < rowCount({}); ++row) {
+        const auto& item = m_items.at(row);
+        if(isEmptyDraft(item)) {
             continue;
         }
-        if(item.id < 0) {
-            m_registry->addItem(item);
+        if(item.name.trimmed().isEmpty()) {
+            return {.index = index(row, 1), .message = tr("Enter a name for the action in row %1.").arg(row + 1)};
         }
-        else {
-            m_registry->changeItem(item);
+        if(item.pattern.trimmed().isEmpty()) {
+            return {.index = index(row, 2), .message = tr("Enter a pattern for ‘%1’.").arg(item.name)};
         }
     }
+    return {};
+}
 
+template <typename Registry>
+void ScriptActionsModel<Registry>::apply()
+{
+    if(m_registry->items() == m_items) {
+        return;
+    }
+
+    auto actions{m_items};
+    std::erase_if(actions, isEmptyDraft);
+    m_registry->applyItems(std::move(actions));
+    Q_EMIT m_registry->actionsChanged();
     populate();
 }
 
-int SearchActionsModel::rowCount(const QModelIndex& parent) const
+template <typename Registry>
+void ScriptActionsModel<Registry>::reset()
+{
+    m_registry->reset();
+    Q_EMIT m_registry->actionsChanged();
+}
+
+template <typename Registry>
+auto ScriptActionsModel<Registry>::item(int row) -> Item&
+{
+    return m_items.at(row);
+}
+
+template <typename Registry>
+int ScriptActionsModel<Registry>::rowCount(const QModelIndex& parent) const
 {
     return parent.isValid() ? 0 : static_cast<int>(m_items.size());
 }
 
-int SearchActionsModel::columnCount(const QModelIndex& /*parent*/) const
+template <typename Registry>
+int ScriptActionsModel<Registry>::columnCount(const QModelIndex& /*parent*/) const
 {
     return 3;
 }
 
-Qt::ItemFlags SearchActionsModel::flags(const QModelIndex& index) const
+template <typename Registry>
+Qt::ItemFlags ScriptActionsModel<Registry>::flags(const QModelIndex& index) const
 {
-    auto flags = ExtendableTableModel::flags(index);
+    auto flags = ReorderableTableModel::flags(index);
     if(!index.isValid()) {
         return flags;
     }
@@ -84,7 +111,8 @@ Qt::ItemFlags SearchActionsModel::flags(const QModelIndex& index) const
     return flags;
 }
 
-QVariant SearchActionsModel::headerData(int section, Qt::Orientation orientation, int role) const
+template <typename Registry>
+QVariant ScriptActionsModel<Registry>::headerData(int section, Qt::Orientation orientation, int role) const
 {
     if(role == Qt::TextAlignmentRole) {
         return Qt::AlignCenter;
@@ -106,7 +134,8 @@ QVariant SearchActionsModel::headerData(int section, Qt::Orientation orientation
     }
 }
 
-QVariant SearchActionsModel::data(const QModelIndex& index, int role) const
+template <typename Registry>
+QVariant ScriptActionsModel<Registry>::data(const QModelIndex& index, int role) const
 {
     if(!checkIndex(index, CheckIndexOption::IndexIsValid)) {
         return {};
@@ -141,7 +170,8 @@ QVariant SearchActionsModel::data(const QModelIndex& index, int role) const
     return {};
 }
 
-bool SearchActionsModel::setData(const QModelIndex& index, const QVariant& value, int role)
+template <typename Registry>
+bool ScriptActionsModel<Registry>::setData(const QModelIndex& index, const QVariant& value, int role)
 {
     if(!checkIndex(index, CheckIndexOption::IndexIsValid)) {
         return false;
@@ -154,12 +184,11 @@ bool SearchActionsModel::setData(const QModelIndex& index, const QVariant& value
     }
     else if(role == Qt::EditRole) {
         if(index.column() == 1) {
-            QString newValue = value.toString();
-            if(newValue.trimmed().isEmpty() && item.id < 0) {
+            item.name = value.toString();
+            if(isEmptyDraft(item)) {
                 Q_EMIT pendingRowCancelled();
                 return false;
             }
-            item.name = std::move(newValue);
         }
         else if(index.column() == 2) {
             item.pattern = value.toString();
@@ -173,7 +202,8 @@ bool SearchActionsModel::setData(const QModelIndex& index, const QVariant& value
     return true;
 }
 
-bool SearchActionsModel::removeRows(int row, int count, const QModelIndex& parent)
+template <typename Registry>
+bool ScriptActionsModel<Registry>::removeRows(int row, int count, const QModelIndex& parent)
 {
     if(parent.isValid() || row < 0 || count <= 0 || row + count > rowCount({})) {
         return false;
@@ -191,7 +221,8 @@ bool SearchActionsModel::removeRows(int row, int count, const QModelIndex& paren
     return true;
 }
 
-void SearchActionsModel::addPendingRow()
+template <typename Registry>
+void ScriptActionsModel<Registry>::addPendingRow()
 {
     const int row = rowCount({});
     beginInsertRows({}, row, row);
@@ -199,12 +230,32 @@ void SearchActionsModel::addPendingRow()
     endInsertRows();
 }
 
-void SearchActionsModel::removePendingRow()
+template <typename Registry>
+void ScriptActionsModel<Registry>::removePendingRow()
 {
-    if(!m_items.empty() && m_items.back().id < 0) {
-        removeRows(rowCount({}) - 1, 1, {});
+    const auto pending = std::ranges::find_if(m_items, isEmptyDraft);
+    if(pending != m_items.end()) {
+        removeRows(static_cast<int>(pending - m_items.begin()), 1, {});
     }
 }
-} // namespace Fooyin
 
-#include "moc_searchactionsmodel.cpp"
+template <typename Registry>
+void ScriptActionsModel<Registry>::rotateRows(int first, int middle, int last)
+{
+    std::rotate(m_items.begin() + first, m_items.begin() + middle, m_items.begin() + last);
+}
+
+template <typename Registry>
+bool ScriptActionsModel<Registry>::isEmptyDraft(const Item& item)
+{
+    if constexpr(std::same_as<Registry, CopyActionRegistry>) {
+        if(item.removeDuplicates || item.separator != CopyAction{}.separator) {
+            return false;
+        }
+    }
+    return item.id < 0 && item.isEnabled && item.name.trimmed().isEmpty() && item.pattern.trimmed().isEmpty();
+}
+
+template class ScriptActionsModel<SearchActionRegistry>;
+template class ScriptActionsModel<CopyActionRegistry>;
+} // namespace Fooyin

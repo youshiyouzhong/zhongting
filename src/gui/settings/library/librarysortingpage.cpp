@@ -50,14 +50,16 @@ public:
     void apply() override;
     void reset() override;
 
+    [[nodiscard]] QString validationError() const override;
+
 private:
     void updateButtonState();
 
     SortingRegistry* m_sortRegistry;
     SettingsManager* m_settings;
 
-    ExtendableTableView* m_sortList;
     SortingModel* m_model;
+    RegistryTableView* m_sortList;
 
     ScriptLineEdit* m_sortScript;
     ScriptLineEdit* m_libraryViewPlaylistSortScript;
@@ -67,13 +69,14 @@ private:
 LibrarySortingPageWidget::LibrarySortingPageWidget(SortingRegistry* sortingRegistry, SettingsManager* settings)
     : m_sortRegistry{sortingRegistry}
     , m_settings{settings}
-    , m_sortList{new ExtendableTableView(this)}
     , m_model{new SortingModel(m_sortRegistry, this)}
+    , m_sortList{new RegistryTableView(m_model, this)}
     , m_sortScript{new ScriptLineEdit(this)}
     , m_libraryViewPlaylistSortScript{new ScriptLineEdit(this)}
     , m_openEditor{new QToolButton(this)}
 {
-    m_sortList->setExtendableModel(m_model);
+    setProperty(InlineValidationProperty, true);
+
     m_sortList->setItemDelegateForColumn(0, new CheckBoxDelegate(this));
     m_sortList->setItemDelegateForColumn(3, new MultiLineEditDelegate(this));
 
@@ -108,7 +111,7 @@ LibrarySortingPageWidget::LibrarySortingPageWidget(SortingRegistry* sortingRegis
             return;
         }
 
-        const QModelIndex index = selection.front();
+        const QPersistentModelIndex index = selection.front();
         ScriptEditor::openEditor(
             index.data().toString(),
             [this, index](const QString& script) { m_model->setData(index, script, Qt::EditRole); }, {}, this);
@@ -135,6 +138,11 @@ void LibrarySortingPageWidget::reset()
     m_sortRegistry->reset();
     m_settings->reset<Settings::Core::LibrarySortScript>();
     m_settings->reset<Settings::Core::LibraryViewPlaylistSortScript>();
+}
+
+QString LibrarySortingPageWidget::validationError() const
+{
+    return m_sortList->validate([this] { return m_model->firstError(); }).message;
 }
 
 void LibrarySortingPageWidget::updateButtonState()

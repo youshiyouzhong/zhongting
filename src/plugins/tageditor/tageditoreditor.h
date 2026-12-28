@@ -31,15 +31,17 @@
 #include <QWidget>
 
 #include <map>
+#include <optional>
 
 class QComboBox;
+class QLabel;
 
 namespace Fooyin {
 class AudioLoader;
+enum class MetadataEditDestination : uint8_t;
 class ActionManager;
 class AutoHeaderView;
 class HeartDelegate;
-class MultiLineEditDelegate;
 class SettingsManager;
 class StarDelegate;
 class ToolButton;
@@ -54,8 +56,9 @@ struct FillValuesResult;
 struct TagEdit
 {
     Track track;
-    bool metadata{false};
+    std::optional<Track> original;
     Track::Stats stats;
+    MetadataEditDestination destination{};
 };
 using TagEdits = std::map<QString, TagEdit>;
 
@@ -74,8 +77,11 @@ public:
     [[nodiscard]] bool hasChanges() const;
     [[nodiscard]] bool canSave() const;
     [[nodiscard]] bool hasOnlyStatChanges() const;
-    [[nodiscard]] Track::Stats changedStats() const;
+    [[nodiscard]] MetadataEditDestination preferredDestination() const;
+    [[nodiscard]] TagEdits pendingEdits() const;
+    [[nodiscard]] TagEdits filledEdits(const TrackList& tracks) const;
     [[nodiscard]] TrackList tracks() const;
+    [[nodiscard]] MetadataEditDestination destinationFor(const Track& track) const;
     TrackList applyChanges();
     bool confirmChanges(const TagEdits& edits);
     void submit(const TagEdits& edits);
@@ -99,6 +105,7 @@ private:
     void refreshModel();
     void populationFinished(TagEditorDataPtr result);
     void updateEditState();
+    void populateDestinations(bool keepSelection);
     void updateDestination();
     void updatePendingScopeState();
 
@@ -114,7 +121,9 @@ private:
     TagEditorModel* m_model;
     AutoHeaderView* m_header;
     QWidget* m_destinationTools;
-    QComboBox* m_cueDestination;
+    QComboBox* m_destinationCombo;
+    QLabel* m_destinationLabel;
+    std::map<QString, MetadataEditDestination> m_destinations;
     bool m_destinationWritable;
 
     QThread m_populatorThread;
@@ -126,7 +135,6 @@ private:
 
     std::set<int> m_delegateRows;
     TagEditorAutocompleteDelegate* m_autocompleteDelegate;
-    MultiLineEditDelegate* m_multilineDelegate;
     StarDelegate* m_starDelegate;
     HeartDelegate* m_heartDelegate;
 
