@@ -55,9 +55,8 @@ class ArtworkSearchDialog : public QDialog
     Q_OBJECT
 
 public:
-    ArtworkSearchDialog(const Track& track, std::shared_ptr<NetworkAccessManager> networkManager,
-                        MusicLibrary* library, CoverRepository* coverRepository, SettingsManager* settings,
-                        QWidget* parent = nullptr);
+    ArtworkSearchDialog(const Track& track, std::shared_ptr<NetworkAccessManager> networkManager, MusicLibrary* library,
+                        CoverRepository* coverRepository, SettingsManager* settings, QWidget* parent = nullptr);
     ~ArtworkSearchDialog() override;
 
 Q_SIGNALS:

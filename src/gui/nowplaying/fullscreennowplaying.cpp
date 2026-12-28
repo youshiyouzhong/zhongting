@@ -1778,8 +1778,8 @@ void Turntable::paintEvent(QPaintEvent* event)
 
 FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, CoverProvider* coverProvider,
                                            MusicLibrary* library, PlaylistHandler* playlistHandler,
-                                           SettingsManager* settings, std::shared_ptr<NetworkAccessManager> networkManager,
-                                           QWidget* parent)
+                                           SettingsManager* settings,
+                                           std::shared_ptr<NetworkAccessManager> networkManager, QWidget* parent)
     : QWidget{parent, Qt::Window}
     , m_playerController{playerController}
     , m_coverProvider{coverProvider}
@@ -3178,12 +3178,12 @@ void FullScreenNowPlaying::layoutLyricOffsetBar()
     }
 
     m_lyricOffsetBar->adjustSize();
-    const QSize hint        = m_lyricOffsetBar->sizeHint();
-    const QRect lyricsRect  = QRect{m_lyrics->mapTo(this, QPoint{0, 0}), m_lyrics->size()};
-    const int available     = std::max(220, lyricsRect.width() - 24);
-    const int barWidth      = std::min(hint.width(), available);
-    const int x             = lyricsRect.center().x() - (barWidth / 2);
-    const int y             = std::max(0, lyricsRect.bottom() - hint.height() - 16);
+    const QSize hint       = m_lyricOffsetBar->sizeHint();
+    const QRect lyricsRect = QRect{m_lyrics->mapTo(this, QPoint{0, 0}), m_lyrics->size()};
+    const int available    = std::max(220, lyricsRect.width() - 24);
+    const int barWidth     = std::min(hint.width(), available);
+    const int x            = lyricsRect.center().x() - (barWidth / 2);
+    const int y            = std::max(0, lyricsRect.bottom() - hint.height() - 16);
 
     m_lyricOffsetBar->setGeometry(QRect{QPoint{x, y}, QSize{barWidth, hint.height()}});
 }
@@ -3512,9 +3512,10 @@ void FullScreenNowPlaying::searchOnlineArtwork()
     // The dialog is bound to the track it was opened for, so a track change while it is open cannot
     // write the chosen sleeve to the next song. The refresh notice follows the same snapshot.
     const Track target = m_track;
-    auto* dialog = new ArtworkSearchDialog{target, m_networkManager, m_library,
-                                           m_coverProvider != nullptr ? m_coverProvider->repository() : nullptr,
-                                           m_settings, this};
+    auto* dialog
+        = new ArtworkSearchDialog{target,     m_networkManager,
+                                  m_library,  m_coverProvider != nullptr ? m_coverProvider->repository() : nullptr,
+                                  m_settings, this};
     dialog->setAttribute(Qt::WA_DeleteOnClose);
 
     QObject::connect(dialog, &ArtworkSearchDialog::coverApplied, this, [this, target]() {
@@ -3573,10 +3574,9 @@ void FullScreenNowPlaying::editTrackInfo()
     }
 
     const Track playingTrack = m_playerController->currentTrack();
-    bool resumePlayback      = !targetPath.isEmpty() && playingTrack.isValid()
-                          && playingTrack.sameIdentityAs(target)
-                          && m_playerController->playState() != Player::PlayState::Stopped;
-    const bool wasPaused = m_playerController->playState() == Player::PlayState::Paused;
+    bool resumePlayback      = !targetPath.isEmpty() && playingTrack.isValid() && playingTrack.sameIdentityAs(target)
+                            && m_playerController->playState() != Player::PlayState::Stopped;
+    const bool wasPaused     = m_playerController->playState() == Player::PlayState::Paused;
     uint64_t resumePosition{0};
 
     if(resumePlayback) {
@@ -3616,21 +3616,21 @@ void FullScreenNowPlaying::editTrackInfo()
     }
 
     QFuture<WriteResult> finished = request.finished;
-    finished.then(this, [this, target, edited, targetPath, resumePlayback, wasPaused,
-                         resumePosition](const WriteResult& result) {
-        if(result.failed > 0) {
-            if(resumePlayback) {
-                resumeAfterRename(target, target, resumePosition, wasPaused);
+    finished.then(
+        this, [this, target, edited, targetPath, resumePlayback, wasPaused, resumePosition](const WriteResult& result) {
+            if(result.failed > 0) {
+                if(resumePlayback) {
+                    resumeAfterRename(target, target, resumePosition, wasPaused);
+                }
+
+                QMessageBox::warning(
+                    this, QStringLiteral("编辑歌曲信息"),
+                    QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
+                return;
             }
 
-            QMessageBox::warning(
-                this, QStringLiteral("编辑歌曲信息"),
-                QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
-            return;
-        }
-
-        finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
-    });
+            finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
+        });
 }
 
 void FullScreenNowPlaying::finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath,
@@ -4097,9 +4097,9 @@ void FullScreenNowPlaying::playTrackAt(int row)
     if(m_trackListPlaylist) {
         const TrackList& held = m_trackListPlaylist->tracks();
         needsRebuild          = held.size() != m_libraryTracks.size()
-                     || !std::ranges::equal(held, m_libraryTracks, [](const Track& lhs, const Track& rhs) {
-                            return lhs.uniqueFilepath() == rhs.uniqueFilepath();
-                        });
+                             || !std::ranges::equal(held, m_libraryTracks, [](const Track& lhs, const Track& rhs) {
+                           return lhs.uniqueFilepath() == rhs.uniqueFilepath();
+                                });
     }
 
     if(needsRebuild) {

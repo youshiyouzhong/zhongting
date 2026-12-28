@@ -253,8 +253,8 @@ private:
     /*! Renames the file (when @p targetPath is not empty), updates the library and page to match, and
      *  resumes playback if it was stopped for the rename. Any failure is reported instead of being
      *  swallowed: the tags stay written either way. */
-    void finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath,
-                         bool resumePlayback, bool wasPaused, uint64_t resumePosition);
+    void finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath, bool resumePlayback,
+                         bool wasPaused, uint64_t resumePosition);
     /*! Brings the page in line with a track whose tags, and possibly path, were just changed. */
     void applyEditedTrack(const Track& previous, const Track& edited);
     /*! Carries the sidecar lyric file and the remembered lyric offset over to a renamed file. */

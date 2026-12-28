@@ -222,9 +222,9 @@ void ArtworkFinder::onSearchResults(const SearchResults& results)
     };
 
     for(const auto& result : results) {
-        if(!m_params.artist.isEmpty()
-           && !std::ranges::any_of(result.artist,
-                                   [this, isSimilar](const auto& artist) { return isSimilar(m_params.artist, artist); })) {
+        if(!m_params.artist.isEmpty() && !std::ranges::any_of(result.artist, [this, isSimilar](const auto& artist) {
+               return isSimilar(m_params.artist, artist);
+           })) {
             continue;
         }
         // A hit found from the song title is allowed to name a different release: a mistagged album is

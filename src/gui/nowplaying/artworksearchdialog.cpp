@@ -80,9 +80,9 @@ ArtworkSearchDialog::ArtworkSearchDialog(const Track& track, std::shared_ptr<Net
     setWindowModality(Qt::WindowModal);
 
     ScriptParser parser;
-    const QString title = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkTitleField>(), track);
+    const QString title  = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkTitleField>(), track);
     const QString artist = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkArtistField>(), track);
-    const QString album = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkAlbumField>(), track);
+    const QString album  = parser.evaluate(m_settings->value<Settings::Gui::Internal::ArtworkAlbumField>(), track);
 
     m_titleEdit->setText(title.isEmpty() ? track.title() : title);
     m_artistEdit->setText(artist.isEmpty() ? track.artist() : artist);
@@ -155,20 +155,18 @@ ArtworkSearchDialog::ArtworkSearchDialog(const Track& track, std::shared_ptr<Net
         m_model->addPendingCover(result);
         updateStatus();
     });
-    QObject::connect(m_finder, &ArtworkFinder::coverLoaded, this,
-                     [this](const QUrl& url, const ArtworkResult& result) {
-                         m_model->loadCover(url, result);
-                         updateSelection();
-                         updateStatus();
-                     });
+    QObject::connect(m_finder, &ArtworkFinder::coverLoaded, this, [this](const QUrl& url, const ArtworkResult& result) {
+        m_model->loadCover(url, result);
+        updateSelection();
+        updateStatus();
+    });
     QObject::connect(m_finder, &ArtworkFinder::coverLoadError, this, [this](const QUrl& url) {
         m_model->removeCover(url);
         updateSelection();
         updateStatus();
     });
-    QObject::connect(m_finder, &ArtworkFinder::coverLoadProgress, this, [this](const QUrl& url, int progress) {
-        m_model->updateCoverProgress(url, progress);
-    });
+    QObject::connect(m_finder, &ArtworkFinder::coverLoadProgress, this,
+                     [this](const QUrl& url, int progress) { m_model->updateCoverProgress(url, progress); });
     QObject::connect(m_finder, &ArtworkFinder::searchFinished, this, &ArtworkSearchDialog::searchFinished);
 
     updateSelection();
@@ -194,8 +192,9 @@ void ArtworkSearchDialog::showEvent(QShowEvent* event)
 
     // The page opens the dialog because the user asked for a cover, so the search they would trigger
     // anyway runs once the window is up instead of making them press the button first.
-    if(!m_searched && (!m_titleEdit->text().trimmed().isEmpty() || !m_artistEdit->text().trimmed().isEmpty()
-                       || !m_albumEdit->text().trimmed().isEmpty())) {
+    if(!m_searched
+       && (!m_titleEdit->text().trimmed().isEmpty() || !m_artistEdit->text().trimmed().isEmpty()
+           || !m_albumEdit->text().trimmed().isEmpty())) {
         search();
     }
 }
@@ -211,7 +210,7 @@ void ArtworkSearchDialog::search()
         return;
     }
 
-    const auto sources = m_finder->sources();
+    const auto sources   = m_finder->sources();
     const bool hasSource = std::ranges::any_of(sources, [](const ArtworkSource* source) {
         return source->enabled() && source->supportedTypes().contains(Track::Cover::Front);
     });
@@ -230,7 +229,7 @@ void ArtworkSearchDialog::search()
         return;
     }
 
-    m_searched = true;
+    m_searched  = true;
     m_searching = true;
     m_model->clear();
     m_searchButton->setEnabled(false);
@@ -332,7 +331,7 @@ void ArtworkSearchDialog::applySelected()
 
     const auto saveMethods
         = m_settings->value<Settings::Gui::Internal::ArtworkSaveMethods>().value<ArtworkSaveMethods>();
-    const ArtworkSaveOptions options = saveMethods.value(Track::Cover::Front);
+    const ArtworkSaveOptions options   = saveMethods.value(Track::Cover::Front);
     const ArtworkSaveResult saveResult = prepareArtworkForSave(result, options.format, options.quality);
 
     m_applying = true;
@@ -377,13 +376,13 @@ void ArtworkSearchDialog::saveSelected()
     }
 
     const QString title
-        = m_track.title().isEmpty() ? (m_titleEdit->text().trimmed().isEmpty() ? QStringLiteral("cover")
-                                                                              : m_titleEdit->text().trimmed())
-                                    : m_track.title();
+        = m_track.title().isEmpty()
+            ? (m_titleEdit->text().trimmed().isEmpty() ? QStringLiteral("cover") : m_titleEdit->text().trimmed())
+            : m_track.title();
     const QString suggested = QStringLiteral("%1.jpg").arg(title);
 
-    const QString path = QFileDialog::getSaveFileName(this, tr("保存封面"), suggested,
-                                                      tr("图片 (*.jpg *.jpeg *.png *.webp)"));
+    const QString path
+        = QFileDialog::getSaveFileName(this, tr("保存封面"), suggested, tr("图片 (*.jpg *.jpeg *.png *.webp)"));
     if(path.isEmpty()) {
         return;
     }

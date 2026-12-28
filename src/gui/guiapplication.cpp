@@ -2514,9 +2514,8 @@ void GuiApplication::showFullScreenPlayerFromArtwork(std::function<QRect()> artw
 void GuiApplication::openFullScreenPlayer(std::function<QRect()> artworkRectProvider)
 {
     if(!m_fullScreenPlayer) {
-        m_fullScreenPlayer = new NowPlaying::FullScreenNowPlaying(m_playerController, &m_coverProvider, m_library,
-                                                                  m_playlistHandler, m_settings,
-                                                                  m_core->networkManager());
+        m_fullScreenPlayer = new NowPlaying::FullScreenNowPlaying(
+            m_playerController, &m_coverProvider, m_library, m_playlistHandler, m_settings, m_core->networkManager());
 
         // Leaving the player happens in two steps: the main window comes back underneath while the player
         // shrinks towards the artwork, then the player is hidden for good.

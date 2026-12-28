@@ -142,7 +142,7 @@ void NeteaseArtwork::startSearch(bool songSearch)
 {
     m_useSongSearch = songSearch;
 
-    QString query = m_params.artist.trimmed();
+    QString query        = m_params.artist.trimmed();
     const QString target = songSearch ? m_params.title.trimmed() : m_params.album.trimmed();
 
     if(!target.isEmpty()) {
@@ -206,12 +206,12 @@ void NeteaseArtwork::handleSearchReply()
 
         QList<qint64> albumIds;
         for(const QJsonValue& value : songs) {
-            const QJsonObject song       = value.toObject();
-            const QJsonObject album      = song.value(u"album"_s).toObject();
-            const qint64 albumId         = album.value(u"id"_s).toVariant().toLongLong();
-            const QUrl directImage       = albumImage(album);
-            const QString artist         = artistsFromArray(song.value(u"artists"_s).toArray());
-            const QString albumName      = album.value(u"name"_s).toString();
+            const QJsonObject song  = value.toObject();
+            const QJsonObject album = song.value(u"album"_s).toObject();
+            const qint64 albumId    = album.value(u"id"_s).toVariant().toLongLong();
+            const QUrl directImage  = albumImage(album);
+            const QString artist    = artistsFromArray(song.value(u"artists"_s).toArray());
+            const QString albumName = album.value(u"name"_s).toString();
 
             if(!directImage.isEmpty()) {
                 addResult(artist.isEmpty() ? m_params.artist : artist, albumName, directImage, true);
