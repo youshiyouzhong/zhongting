@@ -134,13 +134,13 @@ CoreSettings::CoreSettings(SettingsManager* settingsManager, DbConnectionPoolPtr
     m_settings->createSetting<OutputBitDepth>(static_cast<int>(SampleFormat::Unknown), u"Engine/OutputBitDepth"_s);
     m_settings->createSetting<OutputDither>(false, u"Engine/OutputDither"_s);
     m_settings->createSetting<RewindPreviousTrack>(false, u"Playlist/RewindPreviousTrack"_s);
-    m_settings->createSetting<GaplessPlayback>(true, u"Engine/GaplessPlayback"_s);
     m_settings->createSetting<Language>(QString{}, u"Language"_s);
     m_settings->createSetting<BufferLength>(4000, u"Engine/BufferLength"_s);
     m_settings->createSetting<OpenFilesPlaylist>(u"Default"_s, u"Playlist/OpenFilesPlaylist"_s);
     m_settings->createSetting<Internal::OpenFilesStartPlayback>(true, u"Playlist/OpenFilesStartPlayback"_s);
     m_settings->createSetting<OpenFilesSendTo>(true, u"Playlist/OpenFilesSendToPlaylist"_s);
     m_settings->createSetting(QString::fromLatin1(MetadataOverrides::DatabaseOnlyKey), false);
+    m_settings->createSetting<Internal::WriteDuringPlayback>(true, u"Library/WriteDuringPlayback"_s);
     m_settings->createSetting(QString::fromLatin1(CueMetadataPriorityKey), 0);
     m_settings->createSetting(QString::fromLatin1(CueEditDestinationKey), 0);
     m_settings->createSetting<SaveRatingToMetadata>(false, u"Library/SaveRatingToFile"_s);

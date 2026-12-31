@@ -20,10 +20,11 @@
 #include "enginehandler.h"
 
 #include "audioengine.h"
+#include "core/fileaccesscoordinator.h"
 #include "enginehelpers.h"
 #include <core/coresettings.h>
+#include <core/engine/audioloader.h>
 #include <core/engine/enginedefs.h>
-#include <core/engine/fadingdefs.h>
 #include <core/internalcoresettings.h>
 #include <core/player/playercontroller.h>
 #include <core/track.h>
@@ -77,7 +78,7 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
     , m_playerController{playerController}
     , m_settings{settings}
     , m_visualisationService{std::make_unique<VisualisationService>(this)}
-    , m_engine{new AudioEngine(std::move(audioLoader), settings, dspRegistry, m_visualisationService->backend())}
+    , m_engine{new AudioEngine(audioLoader, settings, dspRegistry, m_visualisationService->backend())}
     , m_levelReadyRelayConnected{false}
     , m_pcmReadyRelayConnected{false}
     , m_currentTrackItemId{0}
@@ -91,6 +92,14 @@ EngineHandler::EngineHandler(std::shared_ptr<AudioLoader> audioLoader, PlayerCon
     , m_nextSeekRequestId{1}
 {
     m_engine->moveToThread(&m_engineThread);
+
+    auto* coordinator = audioLoader->fileAccessCoordinator();
+    QObject::connect(coordinator, &FileAccessCoordinator::suspendRequested, m_engine, &AudioEngine::requestFileWrite,
+                     Qt::QueuedConnection);
+    QObject::connect(coordinator, &FileAccessCoordinator::resumeRequested, m_engine, &AudioEngine::finishFileWrite,
+                     Qt::QueuedConnection);
+    QObject::connect(m_engine, &AudioEngine::fileWriteGranted, coordinator, &FileAccessCoordinator::playbackSuspended);
+    QObject::connect(m_engine, &AudioEngine::fileWriteReleased, coordinator, &FileAccessCoordinator::playbackReleased);
 
     QObject::connect(m_playerController, &PlayerController::positionMoved, this, &EngineHandler::dispatchSeek);
 
@@ -428,27 +437,6 @@ void EngineHandler::handleUpcomingTrackChanged(const Player::UpcomingTrack& upco
                     makePlaybackItem(upcomingTrack.track.track, upcomingTrack.itemId));
 }
 
-bool EngineHandler::hasAutoTrackEndTransitionEnabled() const
-{
-    if(!m_playerController->trackEndAutoTransitionsEnabled()) {
-        return false;
-    }
-
-    if(m_settings->value<Settings::Core::GaplessPlayback>()) {
-        return true;
-    }
-
-    const auto fadingValues = m_settings->value<Settings::Core::Internal::FadingValues>().value<Engine::FadingValues>();
-    if(m_settings->value<Settings::Core::Internal::EngineFading>() && fadingValues.boundary.isConfigured()) {
-        return true;
-    }
-
-    const auto crossfadingValues
-        = m_settings->value<Settings::Core::Internal::CrossfadingValues>().value<Engine::CrossfadingValues>();
-    return m_settings->value<Settings::Core::Internal::EngineCrossfading>()
-        && crossfadingValues.autoChange.isConfigured();
-}
-
 bool EngineHandler::hasDistinctUpcomingTrack() const
 {
     if(!m_upcomingTrack.track.isValid()) {
@@ -461,7 +449,7 @@ bool EngineHandler::hasDistinctUpcomingTrack() const
 
 void EngineHandler::noteEngineOwnedTransition(const Track& track, uint64_t generation)
 {
-    if(!hasAutoTrackEndTransitionEnabled() || !track.isValid() || !hasDistinctUpcomingTrack()
+    if(!m_playerController->trackEndAutoTransitionsEnabled() || !track.isValid() || !hasDistinctUpcomingTrack()
        || !sameTrackIdentity(m_playerController->currentTrack(), track)) {
         return;
     }
@@ -474,12 +462,17 @@ void EngineHandler::noteEngineOwnedTransition(const Track& track, uint64_t gener
 void EngineHandler::handleTrackBoundaryReached(const Track& track, uint64_t generation, uint64_t remainingOutputMs,
                                                bool engineOwnsTransition)
 {
+    if(m_playerController->playState() == Player::PlayState::Stopped) {
+        return;
+    }
+
+    const bool autoTransitionEnabled = m_playerController->trackEndAutoTransitionsEnabled();
     qCDebug(ENG_HANDLER) << "Engine track boundary received:" << "trackId=" << track.id() << "generation=" << generation
                          << "currentTrackId=" << m_playerController->currentTrack().id()
                          << "upcomingTrackId=" << m_upcomingTrack.track.track.id()
                          << "currentItemId=" << m_currentTrackItemId << "upcomingItemId=" << m_upcomingTrack.itemId
                          << "remainingOutputMs=" << remainingOutputMs << "engineOwnsTransition=" << engineOwnsTransition
-                         << "autoTransitionEnabled=" << hasAutoTrackEndTransitionEnabled();
+                         << "autoTransitionEnabled=" << autoTransitionEnabled;
 
     if(!sameTrackIdentity(m_playerController->currentTrack(), track)) {
         qCDebug(ENG_HANDLER) << "Ignoring boundary for non-current track:" << "trackId=" << track.id()
@@ -488,12 +481,12 @@ void EngineHandler::handleTrackBoundaryReached(const Track& track, uint64_t gene
         return;
     }
 
-    if(engineOwnsTransition && hasAutoTrackEndTransitionEnabled() && hasDistinctUpcomingTrack()) {
+    if(engineOwnsTransition && autoTransitionEnabled && hasDistinctUpcomingTrack()) {
         noteEngineOwnedTransition(track, generation);
         return;
     }
 
-    if(!engineOwnsTransition && hasAutoTrackEndTransitionEnabled() && hasDistinctUpcomingTrack()) {
+    if(!engineOwnsTransition && autoTransitionEnabled && hasDistinctUpcomingTrack()) {
         qCDebug(ENG_HANDLER) << "Boundary arrived without engine-owned transition, re-submitting upcoming track:"
                              << "trackId=" << track.id() << "generation=" << generation
                              << "upcomingTrackId=" << m_upcomingTrack.track.track.id()
@@ -665,6 +658,11 @@ void EngineHandler::handleEngineTrackChanged(const Track& track)
 
 void EngineHandler::handleTrackCommitted(const Engine::TrackCommitContext& context)
 {
+    // A queued automatic commit can arrive after Stop and schedule another repeat
+    if(!m_pendingTrackChange && m_playerController->playState() == Player::PlayState::Stopped) {
+        return;
+    }
+
     clearPendingBoundaryAdvance();
     m_currentTrackItemId = context.itemId;
 
@@ -824,8 +822,11 @@ void EngineHandler::requestPause() const
     dispatchCommand(&AudioEngine::pause);
 }
 
-void EngineHandler::requestStop() const
+void EngineHandler::requestStop()
 {
+    // A deferred advance can load a new generation while the engine drains the old one
+    clearPendingBoundaryAdvance();
+    clearEngineOwnedTransition();
     dispatchCommand(&AudioEngine::stop);
 }
 
@@ -1025,7 +1026,7 @@ void EngineHandler::handleSeekApplied(uint64_t positionMs, uint64_t requestId)
     updatePosition(positionMs);
     Q_EMIT seekApplied(itemId, positionMs);
 
-    if(hasAutoTrackEndTransitionEnabled() && m_upcomingTrack.track.isValid()) {
+    if(m_playerController->trackEndAutoTransitionsEnabled() && m_upcomingTrack.track.isValid()) {
         dispatchCommand(&AudioEngine::setUpcomingTrackCandidate,
                         makePlaybackItem(m_upcomingTrack.track.track, m_upcomingTrack.itemId));
     }

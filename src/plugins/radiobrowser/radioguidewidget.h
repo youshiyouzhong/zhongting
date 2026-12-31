@@ -32,21 +32,31 @@ class QJsonObject;
 class QPoint;
 
 namespace Fooyin {
+class BackgroundImageSource;
+class CoverRepository;
+class PlayerController;
 class SettingsManager;
+class TrackSelectionController;
 
 namespace RadioBrowser {
 class RadioBrowserController;
 class RadioGuideModel;
 class RadioGuideView;
 
-class RadioGuideWidget : public RadioWidget
+class RadioGuideWidget : public RadioWidget,
+                         public BackgroundConfigurableWidget<RadioGuideWidget>
 {
     Q_OBJECT
+    Q_INTERFACES(Fooyin::BackgroundConfigurable)
+
+    friend class BackgroundConfigurableWidget;
 
 public:
     using ConfigData = RadioGuideConfig;
 
-    explicit RadioGuideWidget(RadioBrowserController* controller, SettingsManager* settings, QWidget* parent = nullptr);
+    explicit RadioGuideWidget(RadioBrowserController* controller, SettingsManager* settings,
+                              PlayerController* playerController, TrackSelectionController* trackSelection,
+                              CoverRepository* coverRepository, QWidget* parent = nullptr);
 
     [[nodiscard]] QString name() const override;
     [[nodiscard]] QString layoutName() const override;
@@ -60,6 +70,7 @@ public:
     [[nodiscard]] const ConfigData& currentConfig() const;
     void saveDefaults(const ConfigData& config) const;
     void clearSavedDefaults() const;
+
     void applyConfig(const ConfigData& config);
     [[nodiscard]] ConfigData configFromLayout(const QJsonObject& layout) const;
     static void saveConfigToLayout(const ConfigData& config, QJsonObject& layout);
@@ -71,6 +82,7 @@ protected:
     void openConfigDialog() override;
 
 private:
+    void applyBackground();
     void initialiseModel();
     void reloadGuideConfig(const RadioGuideConfig& config);
     void requestCategories(RadioCategoryType type);
@@ -98,6 +110,7 @@ private:
 
     RadioGuideView* m_treeView;
     RadioGuideModel* m_model;
+    BackgroundImageSource* m_backgroundSource;
     ConfigData m_config;
     QQueue<RadioCategoryType> m_categoryRequests;
     std::optional<RadioCategoryType> m_activeCategoryRequest;

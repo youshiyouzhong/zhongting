@@ -67,6 +67,9 @@ struct DecoderStats
     std::atomic<int> startCalls{0};
     std::atomic<int> stopCalls{0};
     std::atomic<int> seekCalls{0};
+    std::atomic<int> reopenCalls{0};
+    bool canReopen{false};
+    bool reopenSucceeds{true};
     std::atomic<int> bitrate{320};
     std::atomic<uint64_t> sourceEndMs{0};
 };
@@ -206,7 +209,6 @@ void registerMinimalEngineSettings(SettingsManager& settings, bool enablePauseSt
     settings.createSetting<Settings::Core::ResetStopAfterCurrent>(false, u"Playback/ResetStopAfterCurrent"_s);
     settings.createSetting<Settings::Core::OutputVolume>(1.0, u"Engine/OutputVolume"_s);
     settings.createSetting<Settings::Core::VolumeControlEnabled>(true, u"Engine/VolumeControlEnabled"_s);
-    settings.createSetting<Settings::Core::GaplessPlayback>(false, u"Engine/GaplessPlayback"_s);
     settings.createSetting<Settings::Core::BufferLength>(4000, u"Engine/BufferLength"_s);
     settings.createSetting<Settings::Core::OutputBitDepth>(static_cast<int>(SampleFormat::Unknown),
                                                            u"Engine/OutputBitDepth"_s);
@@ -241,7 +243,8 @@ void registerMinimalEngineSettings(SettingsManager& settings, bool enablePauseSt
     settings.createSetting<Settings::Core::Internal::VBRUpdateInterval>(1000, u"Engine/VBRUpdateInterval"_s);
 }
 
-class FakeDecoder final : public AudioDecoder
+class FakeDecoder final : public AudioDecoder,
+                          public ReopenableDecoder
 {
 public:
     explicit FakeDecoder(std::shared_ptr<DecoderStats> stats)
@@ -261,6 +264,17 @@ public:
     [[nodiscard]] bool isSeekable() const override
     {
         return true;
+    }
+
+    [[nodiscard]] bool canReopen() const override
+    {
+        return m_stats->canReopen;
+    }
+
+    bool reopen(const AudioSource& source) override
+    {
+        ++m_stats->reopenCalls;
+        return m_stats->reopenSucceeds && source.device && source.device->isReadable();
     }
 
     [[nodiscard]] bool allowsConcurrentDecoding() const override
@@ -561,6 +575,16 @@ struct EngineHarness : EngineSettingsFixture
         return makeTrack(filePath, offsetMs, durationMs);
     }
 
+    bool loadAndPlay(const Track& track)
+    {
+        engine.loadTrack(makePlaybackItem(track, 1), false);
+        if(!pumpUntil([this] { return engine.trackStatus() == Engine::TrackStatus::Loaded; })) {
+            return false;
+        }
+        engine.play();
+        return pumpUntil([this] { return engine.playbackState() == Engine::PlaybackState::Playing; });
+    }
+
     std::shared_ptr<DecoderStats> decoderStats;
     std::shared_ptr<OutputStats> outputStats;
     std::shared_ptr<AudioLoader> loader;
@@ -613,11 +637,6 @@ public:
         engine.m_crossfadeEnabled      = enabled;
         engine.m_crossfadingValues     = values;
         engine.m_crossfadeSwitchPolicy = switchPolicy;
-    }
-
-    static void setGaplessEnabled(AudioEngine& engine, bool enabled)
-    {
-        engine.m_gaplessEnabled = enabled;
     }
 
     static void setAutoCrossfadeAlbumPolicy(AudioEngine& engine, bool enabled, const QString& script)
@@ -842,7 +861,6 @@ FOOYIN_AUDIOENGINE_REGULAR_TEST(AudioEngineTest, SameAlbumPolicyUsesGroupingScri
     const Engine::CrossfadingValues crossfadingValues;
     AudioEngineTestAccessor::setCrossfadeConfig(harness.engine, true, crossfadingValues,
                                                 Engine::CrossfadeSwitchPolicy::OverlapStart);
-    AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
 
     Track current = harness.createTrack(u"same-album-current.fyt"_s, 0, 120000);
     current.setAlbum(u"Album"_s);
@@ -878,10 +896,12 @@ FOOYIN_AUDIOENGINE_REGULAR_TEST(AudioEngineTest, SameAlbumPolicyUsesGroupingScri
     EXPECT_EQ(AudioEngineTestAccessor::configuredTrackEndAutoTransitionMode(harness.engine),
               AudioEngine::AutoTransitionMode::Gapless);
 
-    AudioEngineTestAccessor::setGaplessEnabled(harness.engine, false);
+    harness.engine.setTrackEndAutoTransitionEnabled(false);
     EXPECT_EQ(AudioEngineTestAccessor::configuredTrackEndAutoTransitionMode(harness.engine),
               AudioEngine::AutoTransitionMode::None);
 
+    harness.engine.setTrackEndAutoTransitionEnabled(true);
+    AudioEngineTestAccessor::setAutoCrossfadeTracks(harness.engine, current, upcoming);
     AudioEngineTestAccessor::setAutoCrossfadeAlbumPolicy(harness.engine, false, u"%genre%"_s);
     EXPECT_EQ(AudioEngineTestAccessor::configuredTrackEndAutoTransitionMode(harness.engine),
               AudioEngine::AutoTransitionMode::Crossfade);
@@ -903,6 +923,90 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, LoadTrackFullReinitInitialise
     EXPECT_GE(harness.decoderStats->initCalls.load(), 1);
     EXPECT_EQ(harness.outputStats->initCalls.load(), 1);
     EXPECT_EQ(harness.outputStats->uninitCalls.load(), 0);
+}
+
+FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, PausedWriteKeepsLatestSeek)
+{
+    EngineHarness harness{false};
+    harness.decoderStats->canReopen = true;
+    const Track track               = harness.createTrack(u"paused-edit.fyt"_s, 0, 100000);
+    auto& engine                    = harness.engine;
+    ASSERT_TRUE(harness.loadAndPlay(track));
+    engine.pause();
+    ASSERT_TRUE(pumpUntil([&] { return engine.playbackState() == Engine::PlaybackState::Paused; }));
+
+    const QSignalSpy granted{&engine, &AudioEngine::fileWriteGranted};
+    const QSignalSpy released{&engine, &AudioEngine::fileWriteReleased};
+    const QSignalSpy sought{&engine, &AudioEngine::seekPositionApplied};
+    engine.requestFileWrite(track.filepath());
+    ASSERT_TRUE(pumpUntil([&] { return granted.size() == 1; }));
+    engine.seekWithRequest(10000, 1);
+    engine.seekWithRequest(20000, 2);
+    EXPECT_TRUE(sought.isEmpty());
+    EXPECT_TRUE(released.isEmpty());
+    EXPECT_EQ(harness.decoderStats->reopenCalls.load(), 0);
+    engine.finishFileWrite();
+    ASSERT_TRUE(pumpUntil([&] { return released.size() == 1 && !sought.isEmpty(); }));
+    EXPECT_EQ(harness.decoderStats->reopenCalls.load(), 1);
+    ASSERT_EQ(sought.size(), 1);
+    EXPECT_EQ(sought.front().at(1).toULongLong(), 2U);
+    EXPECT_EQ(engine.playbackState(), Engine::PlaybackState::Paused);
+}
+
+FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, UnsupportedDecoderDeclinesWrite)
+{
+    EngineHarness harness{false};
+    const Track track = harness.createTrack(u"unsupported-edit.fyt"_s, 0, 100000);
+    auto& engine      = harness.engine;
+    ASSERT_TRUE(harness.loadAndPlay(track));
+
+    const QSignalSpy granted{&engine, &AudioEngine::fileWriteGranted};
+    const QSignalSpy released{&engine, &AudioEngine::fileWriteReleased};
+    engine.requestFileWrite(track.filepath());
+    ASSERT_TRUE(pumpUntil([&] { return released.size() == 1; }));
+    EXPECT_TRUE(granted.isEmpty());
+    EXPECT_EQ(harness.decoderStats->reopenCalls.load(), 0);
+    EXPECT_EQ(engine.playbackState(), Engine::PlaybackState::Playing);
+}
+
+FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, FailedReopenStopsPlayback)
+{
+    EngineHarness harness{false};
+    harness.decoderStats->canReopen      = true;
+    harness.decoderStats->reopenSucceeds = false;
+    const Track track                    = harness.createTrack(u"failed-edit.fyt"_s, 0, 100000);
+    auto& engine                         = harness.engine;
+    ASSERT_TRUE(harness.loadAndPlay(track));
+
+    const QSignalSpy granted{&engine, &AudioEngine::fileWriteGranted};
+    const QSignalSpy released{&engine, &AudioEngine::fileWriteReleased};
+    engine.requestFileWrite(track.filepath());
+    ASSERT_TRUE(pumpUntil([&] { return granted.size() == 1; }));
+    engine.finishFileWrite();
+    ASSERT_TRUE(pumpUntil([&] { return released.size() == 1; }));
+    EXPECT_EQ(harness.decoderStats->reopenCalls.load(), 1);
+    EXPECT_EQ(engine.trackStatus(), Engine::TrackStatus::Invalid);
+    EXPECT_EQ(engine.playbackState(), Engine::PlaybackState::Stopped);
+}
+
+FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, StopDuringWriteSkipsReopen)
+{
+    EngineHarness harness{false};
+    harness.decoderStats->canReopen = true;
+    const Track track               = harness.createTrack(u"stopped-edit.fyt"_s, 0, 100000);
+    auto& engine                    = harness.engine;
+    ASSERT_TRUE(harness.loadAndPlay(track));
+
+    const QSignalSpy granted{&engine, &AudioEngine::fileWriteGranted};
+    const QSignalSpy released{&engine, &AudioEngine::fileWriteReleased};
+    engine.requestFileWrite(track.filepath());
+    ASSERT_TRUE(pumpUntil([&] { return granted.size() == 1; }));
+    engine.stop();
+    ASSERT_TRUE(pumpUntil([&] { return engine.playbackState() == Engine::PlaybackState::Stopped; }));
+    engine.finishFileWrite();
+    ASSERT_TRUE(pumpUntil([&] { return released.size() == 1; }));
+    EXPECT_EQ(harness.decoderStats->reopenCalls.load(), 0);
+    EXPECT_EQ(engine.playbackState(), Engine::PlaybackState::Stopped);
 }
 
 FOOYIN_AUDIOENGINE_REGULAR_TEST(AudioEngineTest, AdoptPreparedDecoderPreservesDecodeStateAcrossTransfer)
@@ -1586,7 +1690,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, SeekInvalidatesArmedPreparedC
 FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, PausedSeekRebuildsCurrentTrackAfterGaplessDecoderAdoption)
 {
     EngineHarness harness{true};
-    AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
     AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
     AudioEngineTestAccessor::setPauseFadeDuration(harness.engine, 1000);
 
@@ -2087,7 +2190,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, FormatChangeReloadDoesNotReus
 FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, FormatMismatchPreparationDiscardsPreparedStream)
 {
     EngineHarness harness{false};
-    AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
 
     const Track currentTrack = harness.createTrack(u"prepared-mismatch-current.fyt"_s, 0, 120000);
     const Track nextTrack    = harness.createTrack(u"prepared-mismatch-next-sr2000.fyt"_s, 0, 120000);
@@ -2111,7 +2213,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, ExclusiveDecodersRejectOverla
 {
     {
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
 
         const Track currentTrack = harness.createTrack(u"exclusive-current.fyt"_s, 0, 120000);
         const Track nextTrack    = harness.createTrack(u"ordinary-target.fyt"_s, 0, 120000);
@@ -2129,7 +2230,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, ExclusiveDecodersRejectOverla
 
     {
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
 
         const Track currentTrack = harness.createTrack(u"ordinary-current.fyt"_s, 0, 120000);
         const Track nextTrack    = harness.createTrack(u"exclusive-target.fyt"_s, 0, 120000);
@@ -2449,7 +2549,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, BoundedSegmentWithoutUpcoming
     for(const bool chapter : {false, true}) {
         SCOPED_TRACE(chapter ? "chapter" : "CUE");
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
         AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
         harness.decoderStats->sourceEndMs.store(3000, std::memory_order_relaxed);
         harness.outputStats->setOutputState(236, 20, 20);
@@ -2481,7 +2580,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, NonContiguousSameFileTransiti
     for(const bool chapter : {false, true}) {
         SCOPED_TRACE(chapter ? "chapter" : "CUE");
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
         AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
         harness.decoderStats->sourceEndMs.store(3000, std::memory_order_relaxed);
         harness.outputStats->setOutputState(236, 20, 20);
@@ -2593,7 +2691,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, CuePlaylistRepeatRestartsSame
 FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, FiniteRepeatOccurrenceUsesPreparedGaplessHandoff)
 {
     EngineHarness harness{false};
-    AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
     AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
 
     harness.decoderStats->sourceEndMs.store(20000, std::memory_order_relaxed);
@@ -2683,7 +2780,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, RepeatTrackAfterGaplessDecode
         SCOPED_TRACE(candidateFirst ? "candidate first" : "play mode first");
 
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
         AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
         harness.decoderStats->sourceEndMs.store(2000, std::memory_order_relaxed);
         harness.outputStats->setOutputState(56, 200, 200);
@@ -2732,7 +2828,6 @@ FOOYIN_AUDIOENGINE_SENSITIVE_TEST(AudioEngineTest, PreparedTransitionsReleasePre
         SCOPED_TRACE(crossfade ? (late ? "late crossfade" : "crossfade") : "gapless");
 
         EngineHarness harness{false};
-        AudioEngineTestAccessor::setGaplessEnabled(harness.engine, true);
         AudioEngineTestAccessor::setPlaybackBufferLengthMs(harness.engine, 1000);
         harness.outputStats->freeFrames.store(0, std::memory_order_relaxed);
         harness.decoderStats->sourceEndMs.store(2000, std::memory_order_relaxed);
