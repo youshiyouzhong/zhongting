@@ -19,6 +19,8 @@
 
 #include "fullscreennowplaying.h"
 
+#include "artwork/artworkfinder.h"
+#include "artwork/sources/artworksource.h"
 #include "artworksearchdialog.h"
 #include "glasstip.h"
 #include "lyricscroller.h"
@@ -249,6 +251,22 @@ const QColor AccentChrome{206, 208, 218};
  * real record on a real platter, which is how an album that looks black should turn out.
  */
 constexpr double PressDarkLuma = 100.0;
+
+/*!
+ * Identity of the artwork query for a track: an album is one lookup, and a track without an album tag
+ * falls back to its title so a single release still gets a cover.
+ */
+QString artworkLookupKey(const Track& track)
+{
+    const QString artist = track.artist().trimmed().toCaseFolded();
+    const QString album  = track.album().trimmed().toCaseFolded();
+
+    if(!album.isEmpty()) {
+        return artist + QLatin1Char('\n') + album;
+    }
+
+    return artist + QLatin1Char('\n') + track.title().trimmed().toCaseFolded();
+}
 
 /*!
  * The page's last frame, carried back to the artwork by a frameless overlay.
@@ -1812,6 +1830,7 @@ FullScreenNowPlaying::FullScreenNowPlaying(PlayerController* playerController, C
     , m_total{nullptr}
     , m_backgroundTimer{nullptr}
     , m_coverWatcher{nullptr}
+    , m_onlineArtworkFinder{nullptr}
     , m_lyricOffset{0}
     , m_savedLyricOffset{0}
     , m_lyricOffsetConfirmTimer{nullptr}
@@ -2736,6 +2755,19 @@ void FullScreenNowPlaying::loadCover()
     const QPixmap placeholder = m_coverProvider->placeholderCover(Track::Cover::Front);
     m_hasArtwork              = !cover.isNull() && (placeholder.isNull() || cover.cacheKey() != placeholder.cacheKey());
 
+    // A cover fetched online belongs to its album: it is dropped as soon as another album comes up, and
+    // otherwise reused, since the repository has nothing for this track and a reload of the page would
+    // put the placeholder back.
+    const QString lookupKey = artworkLookupKey(m_track);
+    if(m_onlineCoverKey != lookupKey) {
+        m_onlineCover = QPixmap{};
+        m_onlineCoverKey.clear();
+    }
+    if(!m_hasArtwork && !m_onlineCover.isNull()) {
+        cover        = m_onlineCover;
+        m_hasArtwork = true;
+    }
+
     if(cover.isNull()) {
         cover = placeholder;
     }
@@ -2754,6 +2786,9 @@ void FullScreenNowPlaying::loadCover()
     m_turntable->refreshTheme();
 
     if(!m_hasArtwork) {
+        // Nothing came from the file or its folder, so the sources get a chance before the platter is
+        // left blank. The placeholder stays up until an image arrives.
+        fetchOnlineArtwork();
         return;
     }
 
@@ -3525,6 +3560,105 @@ void FullScreenNowPlaying::searchOnlineArtwork()
     });
 
     dialog->open();
+}
+
+void FullScreenNowPlaying::fetchOnlineArtwork()
+{
+    if(!m_networkManager || m_coverProvider == nullptr || !m_track.isValid() || !isVisible()) {
+        return;
+    }
+
+    const Track track = m_track;
+
+    const QString artist = track.artist().trimmed();
+    const QString album  = track.album().trimmed();
+    const QString title  = track.title().trimmed();
+
+    if(album.isEmpty() && title.isEmpty()) {
+        return;
+    }
+
+    const QString key = artworkLookupKey(track);
+
+    // One lookup per album for the life of the page, miss included: the next track of a coverless album
+    // would otherwise ask every source again, and each of them rate limits its callers.
+    if(m_artworkLookups.contains(key)) {
+        return;
+    }
+    m_artworkLookups.insert(key);
+
+    qCDebug(ARTWORK) << "no cover for" << artist << "-" << album << "-" << title << ", querying sources";
+
+    if(m_onlineArtworkFinder != nullptr) {
+        m_onlineArtworkFinder->disconnect(this);
+        m_onlineArtworkFinder->deleteLater();
+        m_onlineArtworkFinder = nullptr;
+    }
+
+    auto* finder          = new ArtworkFinder{m_networkManager, m_settings, this};
+    m_onlineArtworkFinder = finder;
+
+    QObject::connect(finder, &ArtworkFinder::coverLoaded, this,
+                     [this, finder, track](const QUrl&, const ArtworkResult& result) {
+                         if(m_onlineArtworkFinder != finder) {
+                             return;
+                         }
+
+                         QImage image = ArtworkSource::readImage(result.image);
+                         if(image.isNull()) {
+                             return;
+                         }
+
+                         // A sleeve has four corners: a landscape or a banner is a storefront image or
+                         // the back of the case, and a postage stamp cannot be enlarged onto the record.
+                         const auto ratio = static_cast<double>(image.width()) / static_cast<double>(image.height());
+                         if(image.width() < 300 || image.height() < 300 || ratio < 0.8 || ratio > 1.25) {
+                             return;
+                         }
+
+                         // First usable image wins: the sources are ordered NetEase first, so anything
+                         // else is only reached when the one before it found nothing.
+                         m_onlineArtworkFinder = nullptr;
+                         finder->disconnect(this);
+                         finder->deleteLater();
+
+                         finishOnlineArtwork(image, track);
+                     });
+
+    QObject::connect(finder, &ArtworkFinder::searchFinished, this, [this, finder]() {
+        if(m_onlineArtworkFinder == finder) {
+            m_onlineArtworkFinder = nullptr;
+            finder->deleteLater();
+        }
+    });
+
+    finder->findArtwork(Track::Cover::Front, artist, album, title);
+}
+
+void FullScreenNowPlaying::finishOnlineArtwork(const QImage& image, const Track& track)
+{
+    // The lookup outlives the track it was started for, so the page must not hand the cover of the
+    // previous song to the next one.
+    if(!m_track.isValid() || !m_track.sameIdentityAs(track)) {
+        return;
+    }
+
+    QPixmap cover = QPixmap::fromImage(image);
+    if(cover.width() > 2048 || cover.height() > 2048) {
+        cover = cover.scaled(2048, 2048, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
+    m_onlineCover    = cover;
+    m_onlineCoverKey = artworkLookupKey(track);
+    m_cover          = cover;
+    m_hasArtwork     = true;
+
+    qCDebug(ARTWORK) << "online cover applied:" << cover.width() << "x" << cover.height();
+
+    m_turntable->setCover(cover);
+    refreshBackground();
+    applyPageTheme();
+    m_turntable->refreshTheme();
 }
 
 void FullScreenNowPlaying::editTrackInfo()
@@ -4345,6 +4479,12 @@ void FullScreenNowPlaying::showEvent(QShowEvent* event)
 
     if(m_track.isValid() && m_cover.isNull()) {
         loadCover();
+    }
+
+    // Opening the page on a coverless track is the moment the lookup is worth making: while the page
+    // was hidden the sources were left alone.
+    if(m_track.isValid() && !m_hasArtwork) {
+        fetchOnlineArtwork();
     }
 }
 

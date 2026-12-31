@@ -27,6 +27,7 @@
 #include <QIcon>
 #include <QPixmap>
 #include <QRect>
+#include <QSet>
 #include <QString>
 #include <QWidget>
 
@@ -34,6 +35,7 @@
 #include <memory>
 
 class QFrame;
+class QImage;
 class QLabel;
 class QListWidget;
 class QPropertyAnimation;
@@ -48,6 +50,7 @@ namespace Fooyin {
 namespace NowPlaying {
 class GlassTip;
 } // namespace NowPlaying
+class ArtworkFinder;
 class CoverProvider;
 class MusicLibrary;
 class NetworkAccessManager;
@@ -248,6 +251,12 @@ private:
     void searchOnlineArtwork();
     void showCoverMenu(const QPoint& pos);
 
+    /*! Asks the enabled artwork sources for a front cover when the track has none, so the platter is
+     *  not left blank. The sources are ordered NetEase first, and the first usable image wins. */
+    void fetchOnlineArtwork();
+    /*! Puts a cover fetched online on the page, provided @p track is still the one playing. */
+    void finishOnlineArtwork(const QImage& image, const Track& track);
+
     /*! Edits the tags of the playing track, and optionally renames its file, without leaving the page. */
     void editTrackInfo();
     /*! Renames the file (when @p targetPath is not empty), updates the library and page to match, and
@@ -344,6 +353,16 @@ private:
     QString m_backgroundKey;
     QTimer* m_backgroundTimer;
     QObject* m_coverWatcher;
+
+    /*! Cover taken from the online sources for the current album: the repository has nothing for such
+     *  a track, so it has to be kept here to survive a reload of the page. */
+    QPixmap m_onlineCover;
+    QString m_onlineCoverKey;
+    ArtworkFinder* m_onlineArtworkFinder;
+    /*! Albums already looked up, whether or not a cover was found. Repeating a miss on every track of
+     *  the album would only spend the sources' request quota. */
+    QSet<QString> m_artworkLookups;
+
     int m_lyricOffset;
     int m_savedLyricOffset;
     QTimer* m_lyricOffsetConfirmTimer;
