@@ -35,6 +35,7 @@
 #include <utils/settings/settingsmanager.h>
 
 #include <QAbstractItemView>
+#include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QGridLayout>
@@ -45,11 +46,19 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QShowEvent>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
+
+namespace {
+// Stopping playback only starts releasing the file, and the page may be writing a sleeve it fetched on
+// its own at the same moment, so a write that is refused now usually succeeds a moment later.
+constexpr int CoverWriteAttempts        = 15;
+constexpr int CoverWriteRetryIntervalMs = 300;
+} // namespace
 
 namespace Fooyin::NowPlaying {
 ArtworkSearchDialog::ArtworkSearchDialog(const Track& track, std::shared_ptr<NetworkAccessManager> networkManager,
@@ -338,20 +347,35 @@ void ArtworkSearchDialog::applySelected()
     updateSelection();
     m_status->setText(tr("正在写入封面…"));
 
-    TrackCoverData coverData;
-    coverData.tracks = TrackList{m_track};
-    coverData.coverData.emplace(Track::Cover::Front,
-                                CoverImage{.mimeType = saveResult.mimeType, .data = saveResult.image});
+    writeCover(m_track, saveResult.mimeType, saveResult.image, 0);
+}
 
-    m_library->writeTrackCovers(coverData).finished.then(this, [this](const WriteResult& writeResult) {
-        if(writeResult.succeeded == 0) {
+void ArtworkSearchDialog::writeCover(const Track& track, const QString& mimeType, const QByteArray& data, int attempt)
+{
+    TrackCoverData coverData;
+    coverData.tracks = TrackList{track};
+    coverData.coverData.emplace(Track::Cover::Front, CoverImage{.mimeType = mimeType, .data = data});
+
+    m_library->writeTrackCovers(coverData).finished.then(
+        this, [this, track, mimeType, data, attempt](const WriteResult& writeResult) {
+            if(writeResult.succeeded > 0) {
+                finishApply();
+                return;
+            }
+
+            if(attempt + 1 < CoverWriteAttempts) {
+                m_status->setText(tr("写入被拒绝，正在重试…"));
+                QTimer::singleShot(CoverWriteRetryIntervalMs, this, [this, track, mimeType, data, attempt] {
+                    writeCover(track, mimeType, data, attempt + 1);
+                });
+                return;
+            }
+
             m_applying = false;
-            m_status->setText(tr("写入封面失败，请检查文件权限"));
+            m_status->setText(tr("写入封面失败：%1\n封面未写入，文件可能正在播放、被其它程序占用或没有写权限。")
+                                  .arg(QDir::toNativeSeparators(track.filepath())));
             updateSelection();
-            return;
-        }
-        finishApply();
-    });
+        });
 }
 
 void ArtworkSearchDialog::finishApply()

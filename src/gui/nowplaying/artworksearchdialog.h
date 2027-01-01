@@ -75,6 +75,13 @@ private:
     void applySelected();
     void saveSelected();
     void finishApply();
+    /*! Writes @p data as the front cover and reports success through finishApply.
+     *
+     *  The file can be refused for a moment (playback that has just stopped is still closing its handle,
+     *  or the page is writing a sleeve it fetched on its own), so attempts are retried briefly; @p attempt
+     *  counts them.
+     */
+    void writeCover(const Track& track, const QString& mimeType, const QByteArray& data, int attempt);
 
     [[nodiscard]] ArtworkResult selectedResult() const;
     [[nodiscard]] bool hasSelection() const;
