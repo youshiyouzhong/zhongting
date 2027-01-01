@@ -259,6 +259,13 @@ private:
 
     /*! Edits the tags of the playing track, and optionally renames its file, without leaving the page. */
     void editTrackInfo();
+    /*! Writes @p edited to its file and continues with finishTrackEdit on success.
+     *
+     *  Stopping playback only starts releasing the file, so the first write can still be refused by the
+     *  access coordinator while the engine closes its handle. Attempts are retried briefly (@p attempt
+     *  counts them) before the failure is reported. */
+    void writeEditedTrack(const Track& target, const Track& edited, const QString& targetPath, bool resumePlayback,
+                          bool wasPaused, uint64_t resumePosition, int attempt);
     /*! Renames the file (when @p targetPath is not empty), updates the library and page to match, and
      *  resumes playback if it was stopped for the rename. Any failure is reported instead of being
      *  swallowed: the tags stay written either way. */

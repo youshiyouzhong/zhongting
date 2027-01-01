@@ -120,6 +120,11 @@ constexpr int LyricOffsetConfirmDelayMs = 900;
 // Long enough to read as the page folding back into the artwork, short enough not to feel slow
 constexpr int CollapseDurationMs = 320;
 
+// Tag writes are refused while the engine still holds the file, and stopping playback only starts
+// closing it, so a rename retries briefly instead of failing on the first attempt.
+constexpr int WriteAttempts        = 12;
+constexpr int WriteRetryIntervalMs = 150;
+
 QString lyricOffsetLabel(int offset)
 {
     if(offset == 0) {
@@ -3740,6 +3745,12 @@ void FullScreenNowPlaying::editTrackInfo()
         m_library->flushPendingWrites();
     }
 
+    writeEditedTrack(target, edited, targetPath, resumePlayback, wasPaused, resumePosition, 0);
+}
+
+void FullScreenNowPlaying::writeEditedTrack(const Track& target, const Track& edited, const QString& targetPath,
+                                            bool resumePlayback, bool wasPaused, uint64_t resumePosition, int attempt)
+{
     WriteRequest request = m_library->writeTrackMetadata({edited});
 
     // A request without a future means the write already ran inline, which is what an unmanaged track
@@ -3750,21 +3761,35 @@ void FullScreenNowPlaying::editTrackInfo()
     }
 
     QFuture<WriteResult> finished = request.finished;
-    finished.then(
-        this, [this, target, edited, targetPath, resumePlayback, wasPaused, resumePosition](const WriteResult& result) {
-            if(result.failed > 0) {
-                if(resumePlayback) {
-                    resumeAfterRename(target, target, resumePosition, wasPaused);
-                }
-
-                QMessageBox::warning(
-                    this, QStringLiteral("编辑歌曲信息"),
-                    QStringLiteral("标签没有写入成功，文件可能正在播放、被其他程序占用或没有写权限。\n未改动文件名。"));
+    finished.then(this, [this, target, edited, targetPath, resumePlayback, wasPaused, resumePosition,
+                         attempt](const WriteResult& result) {
+        if(result.failed > 0) {
+            // Stopping playback only begins closing the file, and the write is refused while the engine
+            // still holds its handle. Give it a moment and try again before calling this a failure.
+            if(attempt < WriteAttempts) {
+                QTimer::singleShot(
+                    WriteRetryIntervalMs, this,
+                    [this, target, edited, targetPath, resumePlayback, wasPaused, resumePosition, attempt] {
+                        writeEditedTrack(target, edited, targetPath, resumePlayback, wasPaused, resumePosition,
+                                         attempt + 1);
+                    });
                 return;
             }
 
-            finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
-        });
+            if(resumePlayback) {
+                resumeAfterRename(target, target, resumePosition, wasPaused);
+            }
+
+            QMessageBox::warning(
+                this, QStringLiteral("编辑歌曲信息"),
+                QStringLiteral("标签没有写入成功：%1\n播放器或其它程序可能还占用着这个文件，也可能没有写权限。\n"
+                               "未改动文件名。")
+                    .arg(QDir::toNativeSeparators(target.filepath())));
+            return;
+        }
+
+        finishTrackEdit(target, edited, targetPath, resumePlayback, wasPaused, resumePosition);
+    });
 }
 
 void FullScreenNowPlaying::finishTrackEdit(const Track& original, const Track& edited, const QString& targetPath,
