@@ -39,10 +39,12 @@
 #include <utils/datastream.h>
 #include <utils/modelutils.h>
 #include <utils/settings/settingsmanager.h>
+#include <utils/timer.h>
 #include <utils/utils.h>
 
 #include <QColor>
 #include <QIODevice>
+#include <QLoggingCategory>
 #include <QMimeData>
 #include <QPalette>
 #include <QSize>
@@ -55,49 +57,32 @@
 
 using namespace Qt::StringLiterals;
 
+Q_LOGGING_CATEGORY(LIBRARY_TREE_MODEL_TRACE, "fy.trace.librarytree.model", QtInfoMsg)
+
+namespace Fooyin {
 namespace {
-using NodeParentMap = std::unordered_map<Fooyin::Md5Hash, Fooyin::Md5Hash>;
-
-bool cmpItemsReverse(Fooyin::LibraryTreeItem* pItem1, Fooyin::LibraryTreeItem* pItem2)
-{
-    Fooyin::LibraryTreeItem* item1{pItem1};
-    Fooyin::LibraryTreeItem* item2{pItem2};
-
-    while(item1->parent() != item2->parent()) {
-        if(item1->parent() == item2) {
-            return true;
-        }
-        if(item2->parent() == item1) {
-            return false;
-        }
-        if(item1->parent()->row() >= 0) {
-            item1 = item1->parent();
-        }
-        if(item2->parent()->row() >= 0) {
-            item2 = item2->parent();
-        }
-    }
-    if(item1->row() == item2->row()) {
-        return false;
-    }
-    return item1->row() > item2->row();
-};
-
 struct cmpItems
 {
-    bool operator()(Fooyin::LibraryTreeItem* pItem1, Fooyin::LibraryTreeItem* pItem2) const
+    bool operator()(const LibraryTreeItem* lhs, const LibraryTreeItem* rhs) const
     {
-        return cmpItemsReverse(pItem1, pItem2);
+        if(lhs->level() != rhs->level()) {
+            return lhs->level() > rhs->level();
+        }
+        if(lhs->parent() != rhs->parent()) {
+            return std::less<>{}(lhs->parent(), rhs->parent());
+        }
+
+        return lhs->row() > rhs->row();
     }
 };
 
-Fooyin::LibraryTreeItem* treeItem(const QModelIndex& index)
+LibraryTreeItem* treeItem(const QModelIndex& index)
 {
-    return static_cast<Fooyin::LibraryTreeItem*>(index.internalPointer());
+    return static_cast<LibraryTreeItem*>(index.internalPointer());
 }
 
-bool lessThanItems(const Fooyin::LibraryTreeItem* leftItem, const Fooyin::LibraryTreeItem* rightItem,
-                   Qt::SortOrder sortOrder, const Fooyin::StringCollator& collator)
+bool lessThanItems(const LibraryTreeItem* leftItem, const LibraryTreeItem* rightItem, Qt::SortOrder sortOrder,
+                   const StringCollator& collator)
 {
     if(!leftItem || !rightItem) {
         return false;
@@ -122,13 +107,13 @@ bool lessThanItems(const Fooyin::LibraryTreeItem* leftItem, const Fooyin::Librar
     return cmp < 0;
 }
 
-void appendItemTracks(const Fooyin::LibraryTreeItem* item, Fooyin::TrackList& tracks)
+void appendItemTracks(const LibraryTreeItem* item, TrackList& tracks)
 {
     const auto& itemTracks = item->tracks();
     tracks.insert(tracks.end(), itemTracks.cbegin(), itemTracks.cend());
 }
 
-QString tooltipText(const Fooyin::LibraryTreeItem* item)
+QString tooltipText(const LibraryTreeItem* item)
 {
     if(!item) {
         return {};
@@ -146,15 +131,15 @@ QString tooltipText(const Fooyin::LibraryTreeItem* item)
     return leftText + u"\n"_s + rightText;
 }
 
-QByteArray saveTrackIds(const Fooyin::TrackList& tracks)
+QByteArray saveTrackIds(const TrackList& tracks)
 {
     QByteArray result;
     QDataStream stream{&result, QIODevice::WriteOnly};
 
-    Fooyin::TrackIds trackIds;
+    TrackIds trackIds;
     trackIds.reserve(tracks.size());
 
-    for(const Fooyin::Track& track : tracks) {
+    for(const Track& track : tracks) {
         trackIds.push_back(track.id());
     }
 
@@ -163,26 +148,24 @@ QByteArray saveTrackIds(const Fooyin::TrackList& tracks)
     return result;
 }
 
-QMimeData* createTrackMimeData(Fooyin::TrackList tracks)
+QMimeData* createTrackMimeData(TrackList tracks)
 {
     QMimeData* mimeData{nullptr};
 
     const QByteArray trackIds = saveTrackIds(tracks);
 
     if(!tracks.empty()) {
-        mimeData = new Fooyin::TrackMimeData(std::move(tracks));
+        mimeData = new TrackMimeData(std::move(tracks));
     }
     else {
         mimeData = new QMimeData();
     }
 
-    mimeData->setData(QString::fromLatin1(Fooyin::Constants::Mime::TrackIds), trackIds);
+    mimeData->setData(QString::fromLatin1(Constants::Mime::TrackIds), trackIds);
     return mimeData;
 }
-
 } // namespace
 
-namespace Fooyin {
 LibraryTreeSortModel::LibraryTreeSortModel(QObject* parent)
     : QSortFilterProxyModel{parent}
 { }
@@ -270,14 +253,13 @@ public:
     [[nodiscard]] int summaryChildCountForScript();
 
     void removeTracks(const TrackList& tracks);
-    void mergeTrackParents(const TrackIdNodeMap& parents);
+    void mergeTrackParents(TrackIdNodeMap& parents);
 
     void batchFinished(const PendingTreeDataPtr& data);
 
     void appendTracksForItem(LibraryTreeItem* item, TrackList& tracks);
     [[nodiscard]] std::vector<LibraryTreeItem*> childItemsForTraversal(LibraryTreeItem* parentItem);
 
-    void addPendingNode(const Md5Hash& parentKey, const Md5Hash& childKey);
     void removePendingNode(const Md5Hash& childKey);
     bool ensureItemVisible(const Md5Hash& key);
     void ensureChildrenAvailable(LibraryTreeItem* parentItem) const;
@@ -299,6 +281,7 @@ public:
 
     CoverProvider m_coverProvider;
     LibraryTreeGrouping m_grouping;
+    Timer m_loadTimer;
     bool m_loaded{false};
     bool m_resetting{false};
     bool m_resetPendingFinish{false};
@@ -311,9 +294,8 @@ public:
     QString m_summaryNodeTitle;
     NodeKeyMap m_pendingNodes;
     ItemKeyMap m_nodes;
-    NodeParentMap m_nodeParents;
+    NodeParentMap m_pendingParents;
     TrackIdNodeMap m_trackParents;
-    std::unordered_set<Md5Hash> m_addedNodes;
     bool m_addingTracks{false};
 
     TrackList m_tracksPendingRemoval;
@@ -322,7 +304,7 @@ public:
     Player::PlayState m_playingState;
     QString m_parentNode;
     QString m_playingPath;
-    int m_playingTrackId;
+    int m_playingTrackId{-1};
     ItemKeyMap m_playingItems;
     int m_rowHeight{0};
     std::optional<BrushSource> m_playingBrush;
@@ -340,7 +322,6 @@ LibraryTreeModelPrivate::LibraryTreeModelPrivate(LibraryTreeModel* self, Library
     , m_settings{settings}
     , m_styleProvider{styleProvider}
     , m_coverProvider{coverRepository}
-    , m_playingTrackId{-1}
     , m_iconSize{
           CoverProvider::findThumbnailSize(m_settings->value<Settings::Gui::Internal::LibTreeIconSize>().toSize())}
 {
@@ -404,8 +385,8 @@ int LibraryTreeModelPrivate::childCountForScript(const LibraryTreeItem& item) co
 
 int LibraryTreeModelPrivate::summaryChildCountForScript()
 {
-    auto* root     = m_self->rootItem();
-    int childCount = root->childCount();
+    const auto* root = m_self->rootItem();
+    int childCount   = root->childCount();
     if(root->hasChild(&m_summaryNode)) {
         --childCount;
     }
@@ -515,15 +496,15 @@ void LibraryTreeModelPrivate::removeTracks(const TrackList& tracks)
     ItemKeyMap itemsToUpdate;
 
     for(const Track& track : tracks) {
-        const int id = track.id();
-        if(!m_trackParents.contains(id)) {
+        const int id       = track.id();
+        const auto trackIt = m_trackParents.find(id);
+        if(trackIt == m_trackParents.end()) {
             continue;
         }
 
-        const auto trackNodes = m_trackParents[id];
-        for(const auto& node : trackNodes) {
-            if(m_nodes.contains(node)) {
-                LibraryTreeItem* item = &m_nodes[node];
+        for(const auto& node : trackIt->second) {
+            if(const auto it = m_nodes.find(node); it != m_nodes.end()) {
+                LibraryTreeItem* item = &it->second;
                 item->removeTrack(track);
                 if(item->pending()) {
                     pendingItems.emplace(item);
@@ -533,7 +514,7 @@ void LibraryTreeModelPrivate::removeTracks(const TrackList& tracks)
                 }
             }
         }
-        m_trackParents.erase(id);
+        m_trackParents.erase(trackIt);
     }
 
     for(const LibraryTreeItem* item : pendingItems) {
@@ -570,21 +551,16 @@ void LibraryTreeModelPrivate::removeTracks(const TrackList& tracks)
     updateSummary();
 }
 
-void LibraryTreeModelPrivate::mergeTrackParents(const TrackIdNodeMap& parents)
+void LibraryTreeModelPrivate::mergeTrackParents(TrackIdNodeMap& parents)
 {
-    for(const auto& pair : parents) {
-        const auto& [id, children] = pair;
+    m_trackParents.merge(parents);
 
-        auto trackIt = m_trackParents.find(id);
-        if(trackIt != m_trackParents.end()) {
-            for(const auto& key : children) {
-                if(m_nodes.contains(key)) {
-                    trackIt->second.emplace_back(key);
-                }
+    for(const auto& [id, children] : parents) {
+        auto& existing = m_trackParents.at(id);
+        for(const auto& key : children) {
+            if(m_nodes.contains(key)) {
+                existing.emplace_back(key);
             }
-        }
-        else {
-            m_trackParents.emplace(pair);
         }
     }
 }
@@ -603,10 +579,26 @@ void LibraryTreeModelPrivate::batchFinished(const PendingTreeDataPtr& data)
         m_tracksPendingRemoval.clear();
     }
 
-    populateModel(*data);
-
     if(resetting) {
+        m_nodes          = std::move(data->items);
+        m_trackParents   = std::move(data->trackParents);
+        m_pendingParents = std::move(data->pendingParents);
+        m_pendingNodes   = std::move(data->nodes);
+
+        if(const auto roots = m_pendingNodes.extract(Md5Hash{}); !roots.empty()) {
+            for(const auto& key : roots.mapped()) {
+                auto& item = m_nodes.at(key);
+                m_self->rootItem()->appendChild(&item);
+                item.setPending(false);
+            }
+        }
+
+        updatePlayingTitles();
+        updateSummary();
         m_self->endResetModel();
+    }
+    else {
+        populateModel(*data);
     }
     m_resetting = false;
 
@@ -668,22 +660,11 @@ std::vector<LibraryTreeItem*> LibraryTreeModelPrivate::childItemsForTraversal(Li
     return children;
 }
 
-void LibraryTreeModelPrivate::addPendingNode(const Md5Hash& parentKey, const Md5Hash& childKey)
-{
-    if(m_addedNodes.contains(childKey)) {
-        return;
-    }
-
-    auto [it, _] = m_pendingNodes.try_emplace(parentKey);
-    it->second.push_back(childKey);
-    m_addedNodes.insert(childKey);
-}
-
 void LibraryTreeModelPrivate::removePendingNode(const Md5Hash& childKey)
 {
-    const auto parentIt = m_nodeParents.find(childKey);
-    if(parentIt != m_nodeParents.end()) {
-        if(auto pendingIt = m_pendingNodes.find(parentIt->second); pendingIt != m_pendingNodes.end()) {
+    const auto parentIt = m_pendingParents.find(childKey);
+    if(parentIt != m_pendingParents.end()) {
+        if(const auto pendingIt = m_pendingNodes.find(parentIt->second); pendingIt != m_pendingNodes.end()) {
             auto& rows = pendingIt->second;
             std::erase(rows, childKey);
             if(rows.empty()) {
@@ -692,8 +673,7 @@ void LibraryTreeModelPrivate::removePendingNode(const Md5Hash& childKey)
         }
     }
 
-    m_addedNodes.erase(childKey);
-    m_nodeParents.erase(childKey);
+    m_pendingParents.erase(childKey);
     m_pendingNodes.erase(childKey);
 }
 
@@ -708,8 +688,8 @@ bool LibraryTreeModelPrivate::ensureItemVisible(const Md5Hash& key)
         return true;
     }
 
-    const auto parentIt = m_nodeParents.find(key);
-    if(parentIt == m_nodeParents.end()) {
+    const auto parentIt = m_pendingParents.find(key);
+    if(parentIt == m_pendingParents.end()) {
         return false;
     }
 
@@ -749,7 +729,7 @@ void LibraryTreeModelPrivate::updatePendingNodes(const PendingTreeData& data)
     std::set<QModelIndex> nodesToCheck;
 
     for(const auto& [parentKey, rows] : data.nodes) {
-        LibraryTreeItem* parent = parentKey.isEmpty() ? m_self->rootItem() : nullptr;
+        const LibraryTreeItem* parent = parentKey.isEmpty() ? m_self->rootItem() : nullptr;
         if(!parent) {
             if(const auto it = m_nodes.find(parentKey); it != m_nodes.end()) {
                 parent = &it->second;
@@ -761,14 +741,14 @@ void LibraryTreeModelPrivate::updatePendingNodes(const PendingTreeData& data)
         }
 
         for(const auto& row : rows) {
-            auto* node = m_nodes.contains(row) ? &m_nodes.at(row) : nullptr;
+            const auto* node = m_nodes.contains(row) ? &m_nodes.at(row) : nullptr;
 
-            if(node && node->pending() && !m_addedNodes.contains(row)) {
+            if(node && node->pending() && m_pendingParents.try_emplace(row, parentKey).second) {
                 if(!parent->pending() && !m_pendingNodes.contains(parentKey) && parent->childCount() > 0) {
                     // Parent is expanded/visible
                     nodesToCheck.emplace(m_self->indexOfItem(parent));
                 }
-                addPendingNode(parentKey, row);
+                m_pendingNodes[parentKey].push_back(row);
             }
         }
     }
@@ -785,7 +765,7 @@ void LibraryTreeModelPrivate::applyUpdatedItems(const ItemKeyMap& items)
     QModelIndexList changedIndexes;
 
     for(const auto& [key, item] : items) {
-        auto nodeIt = m_nodes.find(key);
+        const auto nodeIt = m_nodes.find(key);
         if(nodeIt == m_nodes.end()) {
             continue;
         }
@@ -822,8 +802,9 @@ void LibraryTreeModelPrivate::populateModel(PendingTreeData& data)
     const bool itemUsesChildCount = usesLibraryTreeChildCount(m_grouping.script);
 
     for(auto& [key, item] : data.items) {
-        if(m_nodes.contains(key)) {
-            auto& node = m_nodes.at(key);
+        auto [nodeIt, inserted] = m_nodes.try_emplace(key, std::move(item));
+        if(!inserted) {
+            auto& node = nodeIt->second;
 
             if(node.scriptSource().scriptIndex < 0 && item.scriptSource().scriptIndex < 0) {
                 node.setTitleSource(item.titleSource());
@@ -848,20 +829,11 @@ void LibraryTreeModelPrivate::populateModel(PendingTreeData& data)
             node.setScriptChildCount(item.scriptChildCount());
             itemsToUpdate.insert_or_assign(key, node);
         }
-        else {
-            m_nodes.emplace(key, std::move(item));
-            if(itemUsesChildCount) {
-                childCountItemsToUpdate.push_back(key);
-            }
+        else if(itemUsesChildCount) {
+            childCountItemsToUpdate.push_back(key);
         }
     }
     mergeTrackParents(data.trackParents);
-
-    for(const auto& [parentKey, rows] : data.nodes) {
-        for(const auto& row : rows) {
-            m_nodeParents.insert_or_assign(row, parentKey);
-        }
-    }
 
     for(const QModelIndex& index : changedIndexes) {
         Q_EMIT m_self->dataChanged(index, index,
@@ -869,26 +841,7 @@ void LibraryTreeModelPrivate::populateModel(PendingTreeData& data)
                                     LibraryTreeItem::RightRichTitle});
     }
 
-    if(m_resetting) {
-        for(const auto& [parentKey, rows] : data.nodes) {
-            auto* parent = parentKey.isEmpty() ? m_self->rootItem() : &m_nodes.at(parentKey);
-
-            for(const auto& row : rows) {
-                LibraryTreeItem* child = &m_nodes.at(row);
-                if(parentKey.isEmpty()) {
-                    parent->appendChild(child);
-                    child->setPending(false);
-                }
-                else {
-                    addPendingNode(parentKey, row);
-                }
-            }
-        }
-        m_self->rootItem()->resetChildren();
-    }
-    else {
-        updatePendingNodes(data);
-    }
+    updatePendingNodes(data);
 
     for(const auto& key : childCountItemsToUpdate) {
         if(const auto nodeIt = m_nodes.find(key); nodeIt != m_nodes.end()) {
@@ -901,7 +854,7 @@ void LibraryTreeModelPrivate::populateModel(PendingTreeData& data)
     queueRichTitleUpdate(std::move(itemsToUpdate));
     updateSummary();
 
-    if(!m_resetting && m_showSummaryNode) {
+    if(m_showSummaryNode) {
         const QModelIndex allIndex = m_self->indexOfItem(&m_summaryNode);
         Q_EMIT m_self->dataChanged(allIndex, allIndex, {Qt::DisplayRole});
     }
@@ -913,9 +866,8 @@ void LibraryTreeModelPrivate::beginReset()
     m_nodes.clear();
     m_playingItems.clear();
     m_pendingNodes.clear();
-    m_nodeParents.clear();
+    m_pendingParents.clear();
     m_trackParents.clear();
-    m_addedNodes.clear();
 
     m_summaryNode = LibraryTreeItem{LibraryTreeModel::tr("All Music"), m_self->rootItem(), -1};
     if(m_showSummaryNode) {
@@ -932,6 +884,12 @@ LibraryTreeModel::LibraryTreeModel(LibraryManager* libraryManager, const std::sh
                                                   styleProvider)}
 {
     qRegisterMetaType<PendingTreeDataPtr>("Fooyin::PendingTreeDataPtr");
+
+    QObject::connect(this, &LibraryTreeModel::modelResetFinished, this, [this] {
+        qCDebug(LIBRARY_TREE_MODEL_TRACE)
+            << "Library tree loaded:" << "grouping=" << p->m_grouping.name << "tracks=" << p->m_trackParents.size()
+            << "nodes=" << p->m_nodes.size() << "elapsedMs=" << p->m_loadTimer.elapsed().count();
+    });
 
     QObject::connect(&p->m_populator, &LibraryTreePopulator::populated, this, [this](const PendingTreeDataPtr& data) {
         if(data && data->generation == p->m_populationGeneration) {
@@ -1227,7 +1185,7 @@ void LibraryTreeModel::fetchMore(const QModelIndex& parent)
         LibraryTreeItem* child = &p->m_nodes.at(pendingRow);
         parentItem->appendChild(child);
         child->setPending(false);
-        p->m_addedNodes.erase(pendingRow);
+        p->m_pendingParents.erase(pendingRow);
     }
     endInsertRows();
 
@@ -1316,7 +1274,7 @@ QModelIndexList LibraryTreeModel::findIndexes(const QStringList& values) const
     stack.emplace(rootItem());
 
     while(!stack.empty()) {
-        auto* item = stack.top();
+        const auto* item = stack.top();
         stack.pop();
 
         const auto children = item->children();
@@ -1366,15 +1324,14 @@ QModelIndexList LibraryTreeModel::indexesForTracks(const TrackList& tracks) cons
     QModelIndexList parents;
 
     for(const Track& track : tracks) {
-        const int id = track.id();
-        if(!p->m_trackParents.contains(id)) {
+        const auto trackIt = p->m_trackParents.find(track.id());
+        if(trackIt == p->m_trackParents.end()) {
             continue;
         }
 
-        const auto trackNodes = p->m_trackParents[id];
-        for(const auto& node : trackNodes) {
-            if(p->m_nodes.contains(node) && !p->m_nodes[node].pending()) {
-                parents.emplace_back(indexOfItem(&p->m_nodes[node]));
+        for(const auto& node : trackIt->second) {
+            if(const auto it = p->m_nodes.find(node); it != p->m_nodes.end() && !it->second.pending()) {
+                parents.emplace_back(indexOfItem(&it->second));
             }
         }
     }
@@ -1428,14 +1385,14 @@ void LibraryTreeModel::updateTracks(const TrackList& tracks)
 void LibraryTreeModel::refreshTracks(const TrackList& tracks)
 {
     for(const Track& track : tracks) {
-        if(!p->m_trackParents.contains(track.id())) {
+        const auto trackIt = p->m_trackParents.find(track.id());
+        if(trackIt == p->m_trackParents.end()) {
             continue;
         }
 
-        const auto parents = p->m_trackParents.at(track.id());
-        for(const auto& parent : parents) {
-            if(p->m_nodes.contains(parent)) {
-                p->m_nodes.at(parent).replaceTrack(track);
+        for(const auto& parent : trackIt->second) {
+            if(const auto it = p->m_nodes.find(parent); it != p->m_nodes.end()) {
+                it->second.replaceTrack(track);
             }
         }
     }
@@ -1453,6 +1410,7 @@ void LibraryTreeModel::changeGrouping(const LibraryTreeGrouping& grouping)
 
 void LibraryTreeModel::reset(const TrackList& tracks)
 {
+    p->m_loadTimer.reset();
     ++p->m_populationGeneration;
     p->m_pendingRichTitleUpdates.clear();
     p->m_populator.stopThread();

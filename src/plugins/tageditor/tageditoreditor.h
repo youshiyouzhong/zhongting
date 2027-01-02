@@ -42,9 +42,13 @@ enum class MetadataEditDestination : uint8_t;
 class ActionManager;
 class AutoHeaderView;
 class HeartDelegate;
+class OverlayWidget;
+class PropertiesDialogSession;
 class SettingsManager;
+class Spinner;
 class StarDelegate;
 class ToolButton;
+class TrackSelectionController;
 
 namespace TagEditor {
 class TagEditorFieldRegistry;
@@ -68,10 +72,11 @@ class TagEditorEditor : public QWidget
 
 public:
     explicit TagEditorEditor(ActionManager* actionManager, TagEditorFieldRegistry* registry,
-                             std::shared_ptr<AudioLoader> audioLoader, MusicLibrary* library, SettingsManager* settings,
-                             QWidget* parent = nullptr);
+                             std::shared_ptr<AudioLoader> audioLoader, MusicLibrary* library,
+                             TrackSelectionController* selection, SettingsManager* settings, QWidget* parent = nullptr);
     ~TagEditorEditor() override;
 
+    void setSession(PropertiesDialogSession* session);
     void setTracks(const TrackList& tracks);
     void setReadOnly(bool readOnly);
     [[nodiscard]] bool hasChanges() const;
@@ -81,7 +86,6 @@ public:
     [[nodiscard]] TagEdits pendingEdits() const;
     [[nodiscard]] TagEdits filledEdits(const TrackList& tracks) const;
     [[nodiscard]] TrackList tracks() const;
-    [[nodiscard]] MetadataEditDestination destinationFor(const Track& track) const;
     TrackList applyChanges();
     bool confirmChanges(const TagEdits& edits);
     void submit(const TagEdits& edits);
@@ -89,6 +93,8 @@ public:
     void addTool(QWidget* widget);
 
     [[nodiscard]] AutoHeaderView* header() const;
+
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 protected:
     void timerEvent(QTimerEvent* event) override;
@@ -109,26 +115,33 @@ private:
     void updateDestination();
     void updatePendingScopeState();
 
+    [[nodiscard]] MetadataEditDestination destinationAt(size_t index, MetadataEditDestination preferred) const;
+
     TagEditorFieldRegistry* m_registry;
     std::shared_ptr<AudioLoader> m_audioLoader;
     MusicLibrary* m_library;
     SettingsManager* m_settings;
+    PropertiesDialogSession* m_session;
 
     bool m_readOnly;
     bool m_loading;
     bool m_firstReset;
     TagEditorView* m_view;
+    OverlayWidget* m_loadingOverlay;
+    Spinner* m_spinner;
     TagEditorModel* m_model;
     AutoHeaderView* m_header;
     QWidget* m_destinationTools;
     QComboBox* m_destinationCombo;
     QLabel* m_destinationLabel;
-    std::map<QString, MetadataEditDestination> m_destinations;
+    TagEditorDestinations m_destinations;
+    bool m_keepDestination;
     bool m_destinationWritable;
 
     QThread m_populatorThread;
     TagEditorPopulator m_populator;
     QBasicTimer m_resetTimer;
+    QBasicTimer m_loadingTimer;
     uint64_t m_populationRequest;
 
     TrackList m_tracks;

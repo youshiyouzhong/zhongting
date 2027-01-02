@@ -301,7 +301,7 @@ void Application::completeStartup()
         Qt::SingleShotConnection);
     QObject::connect(
         m_library, &MusicLibrary::tracksLoaded, this, [this]() { syncAllSongsPlaylist(); }, Qt::SingleShotConnection);
-    m_library->loadAllTracks();
+    m_library->finishStartupLoad();
 }
 
 /*!
@@ -596,6 +596,7 @@ void Application::timerEvent(QTimerEvent* event)
 void Application::initialise()
 {
     registerTypes();
+    m_library->beginStartupLoad();
     registerInputs();
     registerPlaylistParsers();
     setupConnections();

@@ -56,6 +56,7 @@
 #include <QJsonObject>
 #include <QLoggingCategory>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPalette>
 #include <QProcess>
@@ -80,6 +81,8 @@ constexpr auto HorizontalAlignmentKey = "TextWidget/HorizontalAlignment";
 constexpr auto VerticalAlignmentKey   = "TextWidget/VerticalAlignment";
 constexpr auto ScrollBarKey           = "TextWidget/Scrollbar";
 constexpr auto ShowStoppedTrackKey    = "TextWidget/ShowStoppedTrack";
+constexpr auto DoubleClickActionKey   = "TextWidget/DoubleClickAction";
+constexpr auto MiddleClickActionKey   = "TextWidget/MiddleClickAction";
 constexpr auto TrackPreferenceKey     = "TextWidget/TrackPreference";
 
 Q_LOGGING_CATEGORY(SCRIPT_DISPLAY, "fy.scriptdisplay")
@@ -156,6 +159,7 @@ ScriptDisplay::ScriptDisplay(Application* core, TrackSelectionController* trackS
     , m_context{new WidgetContext(this, Context{Id{"Fooyin.Context.ScriptDisplay."}.append(id())}, this)}
     , m_copyAction{new QAction(tr("&Copy"), this)}
     , m_copyCmd{m_actionManager->registerAction(m_copyAction, Constants::Actions::Copy, m_context->context())}
+    , m_linkActivated{false}
 {
     setObjectName(ScriptDisplay::name());
     m_layout->addWidget(m_text, 1);
@@ -165,6 +169,8 @@ ScriptDisplay::ScriptDisplay(Application* core, TrackSelectionController* trackS
     m_copyCmd->setCategories({tr("Edit")});
     m_copyCmd->setDefaultShortcut(QKeySequence::Copy);
 
+    m_text->installEventFilter(this);
+    m_text->viewport()->installEventFilter(this);
     m_text->setReadOnly(true);
     m_text->setOpenLinks(false);
     m_text->setOpenExternalLinks(false);
@@ -205,8 +211,11 @@ ScriptDisplay::ScriptDisplay(Application* core, TrackSelectionController* trackS
             }
         });
 
-    QObject::connect(m_text, &QTextBrowser::anchorClicked, this,
-                     [this](const QUrl& url) { activateLink(url.toString()); });
+    QObject::connect(m_text, &QTextBrowser::anchorClicked, this, [this](const QUrl& url) {
+        // A command can replace the link before the second click arrives
+        m_linkActivated = true;
+        activateLink(url.toString());
+    });
     QObject::connect(m_text->verticalScrollBar(), &QScrollBar::rangeChanged, this,
                      &ScriptDisplay::updateViewportAlignment);
     QObject::connect(m_text->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged, this,
@@ -240,6 +249,11 @@ ScriptDisplay::ConfigData ScriptDisplay::defaultConfig() const
     config.horizontalAlignment = m_settings->fileValue(HorizontalAlignmentKey, config.horizontalAlignment).toInt();
     config.verticalAlignment   = m_settings->fileValue(VerticalAlignmentKey, config.verticalAlignment).toInt();
     config.showScrollBar       = m_settings->fileValue(ScrollBarKey, config.showScrollBar).toBool();
+
+    config.doubleClickAction = static_cast<TrackDisplayAction>(
+        m_settings->fileValue(DoubleClickActionKey, static_cast<int>(config.doubleClickAction)).toInt());
+    config.middleClickAction = static_cast<TrackDisplayAction>(
+        m_settings->fileValue(MiddleClickActionKey, static_cast<int>(config.middleClickAction)).toInt());
 
     if(m_settings->fileContains(TrackPreferenceKey)) {
         config.trackPreference = static_cast<TrackDisplayPreference>(
@@ -283,6 +297,8 @@ void ScriptDisplay::applyConfig(const ConfigData& config)
     m_config.verticalAlignment   = config.verticalAlignment;
     m_config.showScrollBar       = config.showScrollBar;
     m_config.trackPreference     = config.trackPreference;
+    m_config.doubleClickAction   = config.doubleClickAction;
+    m_config.middleClickAction   = config.middleClickAction;
     m_config.background          = config.background;
     m_config.background.normalise();
 
@@ -308,6 +324,8 @@ void ScriptDisplay::saveDefaults(const ConfigData& config) const
     m_settings->fileSet(HorizontalAlignmentKey, config.horizontalAlignment);
     m_settings->fileSet(VerticalAlignmentKey, config.verticalAlignment);
     m_settings->fileSet(ScrollBarKey, config.showScrollBar);
+    m_settings->fileSet(DoubleClickActionKey, static_cast<int>(config.doubleClickAction));
+    m_settings->fileSet(MiddleClickActionKey, static_cast<int>(config.middleClickAction));
     m_settings->fileSet(TrackPreferenceKey, static_cast<int>(config.trackPreference));
     m_settings->fileRemove(ShowStoppedTrackKey);
 
@@ -327,6 +345,8 @@ void ScriptDisplay::clearSavedDefaults() const
     m_settings->fileRemove(VerticalAlignmentKey);
     m_settings->fileRemove(ScrollBarKey);
     m_settings->fileRemove(ShowStoppedTrackKey);
+    m_settings->fileRemove(DoubleClickActionKey);
+    m_settings->fileRemove(MiddleClickActionKey);
     m_settings->fileRemove(TrackPreferenceKey);
     m_settings->fileRemove(BackgroundKey);
 }
@@ -345,6 +365,10 @@ ScriptDisplay::ConfigData ScriptDisplay::configFromLayout(const QJsonObject& lay
     config.verticalAlignment   = layout.value("VerticalAlignment"_L1).toInt(config.verticalAlignment);
     config.showScrollBar       = layout.value("ShowScrollbar"_L1).toBool(config.showScrollBar);
 
+    config.doubleClickAction = static_cast<TrackDisplayAction>(
+        layout.value("DoubleClickAction"_L1).toInt(static_cast<int>(config.doubleClickAction)));
+    config.middleClickAction = static_cast<TrackDisplayAction>(
+        layout.value("MiddleClickAction"_L1).toInt(static_cast<int>(config.middleClickAction)));
     if(layout.contains("TrackPreference"_L1)) {
         config.trackPreference = static_cast<TrackDisplayPreference>(layout.value("TrackPreference"_L1).toInt());
     }
@@ -370,6 +394,8 @@ void ScriptDisplay::saveConfigToLayout(const ConfigData& config, QJsonObject& la
     layout["VerticalAlignment"_L1]   = config.verticalAlignment;
     layout["ShowScrollbar"_L1]       = config.showScrollBar;
     layout["TrackPreference"_L1]     = static_cast<int>(config.trackPreference);
+    layout["DoubleClickAction"_L1]   = static_cast<int>(config.doubleClickAction);
+    layout["MiddleClickAction"_L1]   = static_cast<int>(config.middleClickAction);
     layout.remove("ShowStoppedTrack"_L1);
 }
 
@@ -391,6 +417,38 @@ QSize ScriptDisplay::sizeHint() const
 QSize ScriptDisplay::minimumSizeHint() const
 {
     return m_layout->minimumSize();
+}
+
+bool ScriptDisplay::eventFilter(QObject* watched, QEvent* event)
+{
+    if((watched == m_text || watched == m_text->viewport())
+       && (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick)) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        auto action{TrackDisplayAction::None};
+        if(event->type() == QEvent::MouseButtonPress) {
+            if(mouse->button() == Qt::LeftButton) {
+                m_linkActivated = false;
+            }
+            else if(mouse->button() == Qt::MiddleButton) {
+                action = m_config.middleClickAction;
+            }
+        }
+        else if(mouse->button() == Qt::LeftButton && !m_linkActivated) {
+            action = m_config.doubleClickAction;
+        }
+
+        if(action != TrackDisplayAction::None) {
+            const QPoint pos = m_text->viewport()->mapFrom(static_cast<QWidget*>(watched), mouse->pos());
+            if(m_text->anchorAt(pos).isEmpty()) {
+                if(m_lastTrack.isValid()) {
+                    performTrackDisplayAction(action, m_lastTrack, m_actionManager, m_trackSelection);
+                }
+                return true;
+            }
+        }
+    }
+
+    return FyWidget::eventFilter(watched, event);
 }
 
 void ScriptDisplay::changeEvent(QEvent* event)

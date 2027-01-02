@@ -19,6 +19,8 @@
 
 #pragma once
 
+#include "trackdisplayactions.h"
+
 #include <core/scripting/scriptparser.h>
 #include <core/track.h>
 #include <gui/brushsource.h>
@@ -77,6 +79,8 @@ public:
         int verticalAlignment{Qt::AlignVCenter};
         bool showScrollBar{true};
         TrackDisplayPreference trackPreference{TrackDisplayPreference::PlayingTrack};
+        TrackDisplayAction doubleClickAction{TrackDisplayAction::None};
+        TrackDisplayAction middleClickAction{TrackDisplayAction::None};
         BackgroundConfig background{};
     };
 
@@ -107,6 +111,7 @@ Q_SIGNALS:
     void configChanged();
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void openConfigDialog() override;
@@ -157,5 +162,6 @@ private:
     QString m_lastHtml;
     Track m_lastTrack;
     ConfigData m_config;
+    bool m_linkActivated;
 };
 } // namespace Fooyin

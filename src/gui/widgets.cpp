@@ -419,8 +419,6 @@ void Widgets::registerWidgets()
                                                 m_core->audioLoader(), m_coverRepository, m_settings, m_window);
             QObject::connect(m_core->library(), &MusicLibrary::tracksMetadataChanged, coverWidget,
                              &CoverWidget::reloadCover);
-            QObject::connect(coverWidget, &CoverWidget::requestPropertiesDialog, m_gui->trackSelection(),
-                             &TrackSelectionController::requestPropertiesDialog);
             QObject::connect(coverWidget, &CoverWidget::requestFullScreenPlayer, m_gui, [gui = m_gui, coverWidget]() {
                 // The cover reports its own on-screen artwork rect, so leaving the full screen player can
                 // collapse back onto the very artwork the user clicked.
@@ -455,7 +453,8 @@ void Widgets::registerWidgets()
     provider->registerWidget(
         u"StatusBar"_s,
         [this] {
-            auto* statusWidget = new StatusWidget(m_core, m_playlistController, m_gui->trackSelection(), m_window);
+            auto* statusWidget = new StatusWidget(m_core, m_gui->actionManager(), m_playlistController,
+                                                  m_gui->trackSelection(), m_window);
             m_window->installStatusWidget(statusWidget);
             return statusWidget;
         },
@@ -1155,7 +1154,8 @@ void Widgets::registerPropertiesTabs()
                                      m_selectionInfoFieldRegistry, m_window);
     });
     m_gui->propertiesDialog()->addTab(tr("ReplayGain"), [this](const TrackList& tracks) {
-        return new ReplayGainWidget(m_core->library(), m_core->audioLoader().get(), tracks, m_settings, m_window);
+        return new ReplayGainWidget(m_core->library(), m_core->audioLoader().get(), m_gui->trackSelection(), tracks,
+                                    m_settings, m_window);
     });
     m_gui->propertiesDialog()->addTab(tr("Artwork"), [this](const TrackList& tracks) {
         const bool canWrite = std::ranges::all_of(tracks, [this](const Track& track) {
